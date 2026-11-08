@@ -482,7 +482,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 <script>
 // ---- Site settings: edit these two lines ----
 window.STREAM_SITE = {
-  goatcounter: "airlab",   // GoatCounter site code (airlab.goatcounter.com)
+  goatcounter: "airlab",   // GoatCounter site code (stream-airlab.goatcounter.com)
   feedbackUrl: "",                // Link to the Google Form; while empty, feedback opens an email instead
   feedbackEmail: "sdhaniya@clarkson.edu",
 };
@@ -537,6 +537,7 @@ window.STREAM_SITE = {
     dd2008: { t: "Dubey, P., & Dhaniyala, S. (2008). Analysis of scanning DMA transfer functions. Aerosol Sci. Technol., 42, 544–555.", doi: "10.1080/02786820802220258" },
     dd2011: { t: "Dubey, P., & Dhaniyala, S. (2011). A new approach to calculate diffusional transfer functions of scanning DMAs. Aerosol Sci. Technol., 45, 1031–1040.", doi: "10.1080/02786826.2011.579644" },
     hd2013: { t: "He, M., & Dhaniyala, S. (2013). A multiple charging correction algorithm for scanning electrical mobility spectrometer data. J. Aerosol Sci., 61, 13–26.", doi: "10.1016/j.jaerosci.2013.03.007" },
+    ccfs2004: { t: "Collins, D. R., Cocker, D. R., Flagan, R. C., & Seinfeld, J. H. (2004). The scanning DMA transfer function. Aerosol Sci. Technol., 38, 833–850.", doi: "10.1080/027868290503082" },
     cfs2002: { t: "Collins, D. R., Flagan, R. C., & Seinfeld, J. H. (2002). Improved inversion of scanning DMA data. Aerosol Sci. Technol., 36, 1–9.", doi: "10.1080/027868202753339032" },
     mai2018: { t: "Mai, H., Kong, W., Seinfeld, J. H., & Flagan, R. C. (2018). Scanning DMA data analysis II. Integrated DMA-CPC instrument response and data inversion. Aerosol Sci. Technol., 52, 1400–1414.", doi: "10.1080/02786826.2018.1528006" },
     mw1976: { t: "Marple, V. A., & Willeke, K. (1976). Impactor design. Atmos. Environ., 10, 891–896." },
@@ -573,7 +574,7 @@ window.STREAM_SITE = {
     { key: "dma_loss", label: "DMA diffusion losses", sub: "inside the column", opts: [
       ["gk_leff", "Effective length, 13 m", ["gk1949", "rp1986"]], ["none", "Ignored", []] ] },
     { key: "scanning", label: "Scanning-mode classification", sub: "voltage ramp", opts: [
-      ["residence", "Residence-time-averaged voltage", ["wf1990", "dd2008"]], ["steady", "Steady state at each instant", ["wf1990"]],
+      ["trajectory", "Particle trajectories in laminar flow, Collins et al. (2004)", ["ccfs2004", "dd2008"]], ["residence", "Residence-time-averaged voltage", ["wf1990", "dd2008"]], ["steady", "Steady state at each instant", ["wf1990"]],
       ["planned:dd", "Full scanning TF, Dubey & Dhaniyala (2008, 2011): planned", ["dd2008", "dd2011"], true] ] },
     { key: "cpc_eff", label: "CPC counting efficiency", sub: "low-size cutoff", custom: "cpc_eff", opts: [
       ["exp_d50", "Exponential curve (d50, d0)", ["mertes1995"]], ["none", "Ignored (100%)", []] ] },
@@ -587,7 +588,7 @@ window.STREAM_SITE = {
       ["curve", "Lower detection and inlet cut curves", ["pl2003"]], ["none", "Ignored (100%)", []] ] },
   ];
   const CURRENT = { slip: "kim2005", line_diff: "gk1949", line_settle: "thomas", line_bend: "pui1987", impactor: "stk50",
-    charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "residence",
+    charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "trajectory",
     cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi" };
   const LEGACY = { slip: "davies1945", line_diff: "none", line_settle: "none", line_bend: "none", impactor: "none",
     charging: "w88", charges: "single", dma_tf: "triangle", dma_loss: "none", scanning: "steady",

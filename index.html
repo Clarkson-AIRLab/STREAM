@@ -758,7 +758,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
   };
   // model ids per component
   const CURRENT = { slip: "kim2005", line_diff: "gk1949", line_settle: "thomas", line_bend: "pui1987", impactor: "stk50",
-    charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "residence",
+    charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "trajectory",
     cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi" };
   const LEGACY = { slip: "davies1945", line_diff: "none", line_settle: "none", line_bend: "none", impactor: "none",
     charging: "w88", charges: "single", dma_tf: "triangle", dma_loss: "none", scanning: "steady",
@@ -777,7 +777,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     const tres = Math.PI * (p.r2 * p.r2 - p.r1 * p.r1) * p.L / (p.qsh + p.qa);
     const tauS = p.t_scan / Math.log(p.V2 / p.V1);
     const dt = 0.05;
-    const tShift = p.t_plumb + p.cpc_tau + 0.5 * tres;   // the delay a user would calibrate
+    const tShift = p.t_delay != null ? p.t_delay : p.t_plumb + p.cpc_tau + 0.5 * tres;   // the delay a user would calibrate
     const nbins = Math.round((p.t_scan + tShift) / p.t_bin);
     const t0 = -(tres + p.t_plumb + 8 * p.cpc_tau + 2), tEnd = nbins * p.t_bin;
     const tEx = []; for (let t = t0; t <= tEnd + 1e-9; t += dt) tEx.push(t);
@@ -848,10 +848,75 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       return { pen, ph, dw };
     };
 
+    // Scanning DMA transfer function from particle trajectories in laminar annular (Poiseuille) flow during an
+    // exponential voltage ramp, referenced to the voltage at the time particles leave the column. Non-diffusing
+    // trajectories (after Collins et al., 2004; Dubey & Dhaniyala, 2008); diffusion is added by Gaussian broadening.
+    let TRAJ = null;
+    S.trajTF = () => {
+      if (TRAJ) return TRAJ;
+      const r1 = p.r1, r2 = p.r2, L = p.L, Q = p.qa + p.qsh, lnr = Math.log(r2 / r1), tau = tauS, T = tres / tau;
+      const f = (r) => (r2 * r2 - r * r) - (r2 * r2 - r1 * r1) * Math.log(r2 / r) / lnr;
+      const NR = 4000, rr = new Float64Array(NR + 1), cum = new Float64Array(NR + 1);
+      for (let i = 0; i <= NR; i++) rr[i] = r1 + (r2 - r1) * i / NR;
+      for (let i = 1; i <= NR; i++) cum[i] = cum[i - 1] + 0.5 * (f(rr[i]) * rr[i] + f(rr[i - 1]) * rr[i - 1]) * (rr[i] - rr[i - 1]);
+      const tot = cum[NR], Cu = Q / (2 * Math.PI * tot);
+      const rOfPsi = (x) => { const tgt = x * tot; let lo = 0, hi = NR; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] < tgt) lo = m; else hi = m; } const fr = (tgt - cum[lo]) / (cum[hi] - cum[lo] || 1); return rr[lo] + fr * (rr[hi] - rr[lo]); };
+      const uz = (r) => Cu * f(Math.min(r2, Math.max(r1, r)));
+      const rOut = rOfPsi(p.qa / Q), Zs1 = S.Zstar(1), npsi = 32, nZ = 360;
+      const lo = Math.log(0.55) - 1.25 * T, hi = Math.log(1.5), dlnZ = (hi - lo) / (nZ - 1);
+      const x0 = Math.log(0.6), x1 = Math.log(1.45) + 1.15 * T, nb = 320, hb = (x1 - x0) / nb, hist = new Float64Array(nb);
+      const dtI = Math.min(0.02, tres / 300), maxSteps = Math.ceil(10 * tres / dtI);
+      for (let a = 0; a < nZ; a++) {
+        const lnZ = lo + a * dlnZ, Z = Zs1 * Math.exp(lnZ);
+        for (let b = 0; b < npsi; b++) {
+          let r = rOfPsi(1 - (b + 0.5) / npsi * (p.qa / Q)), z = 0, t = 0;
+          const fr = (rv, tv) => -Z * Math.exp(tv / tau) / (rv * lnr);
+          for (let it = 0; it < maxSteps; it++) {
+            const k1r = fr(r, t), k1z = uz(r);
+            const k2r = fr(r + 0.5 * dtI * k1r, t + 0.5 * dtI), k2z = uz(r + 0.5 * dtI * k1r);
+            const k3r = fr(r + 0.5 * dtI * k2r, t + 0.5 * dtI), k3z = uz(r + 0.5 * dtI * k2r);
+            const k4r = fr(r + dtI * k3r, t + dtI), k4z = uz(r + dtI * k3r);
+            const rn = r + dtI / 6 * (k1r + 2 * k2r + 2 * k3r + k4r), zn = z + dtI / 6 * (k1z + 2 * k2z + 2 * k3z + k4z);
+            if (rn <= r1) break;
+            if (zn >= L) {
+              const q = (L - z) / (zn - z), rex = r + q * (rn - r), tex = t + q * dtI;
+              if (rex <= rOut) { const xz = lnZ + tex / tau, k = Math.floor((xz - x0) / hb); if (k >= 0 && k < nb) hist[k] += dlnZ / npsi; }
+              break;
+            }
+            r = rn; z = zn; t += dtI;
+          }
+        }
+      }
+      const om = new Float64Array(nb);
+      for (let k = 0; k < nb; k++) om[k] = hist[k] / hb;
+      const sm = new Float64Array(nb), kw = [1, 2, 3, 2, 1];
+      for (let k = 0; k < nb; k++) { let s = 0, w = 0; for (let m = -2; m <= 2; m++) { const j = k + m; if (j >= 0 && j < nb) { s += kw[m + 2] * om[j]; w += kw[m + 2]; } } sm[k] = s / w; }
+      const sig = [0]; for (let i = 0; i < 24; i++) sig.push(1e-3 * Math.pow(300, i / 23));
+      const tabs = sig.map((sg) => {
+        if (sg < hb / 3) return sm;
+        const out = new Float64Array(nb), sl = sg, reachK = Math.ceil(4 * sl / hb);
+        for (let k = 0; k < nb; k++) { let s = 0, w = 0; for (let m = -reachK; m <= reachK; m++) { const j = k + m, g = Math.exp(-0.5 * Math.pow(m * hb / sl, 2)); w += g; if (j >= 0 && j < nb) s += g * sm[j]; } out[k] = s / w; }
+        return out;
+      });
+      TRAJ = { x0, hb, nb, sig, tabs, zmin: Math.exp(x0), zmax: Math.exp(x1) };
+      return TRAJ;
+    };
+    S.trajTransfer = (Zt, sigma) => {
+      const tr = S.trajTF(), xs = (Math.log(Zt) - tr.x0) / tr.hb - 0.5;
+      if (!(xs >= 0) || xs > tr.nb - 1) return 0;
+      const k = Math.floor(xs), fx = xs - k, s = sigma || 0, sg = tr.sig;
+      let m = 0; while (m < sg.length - 2 && sg[m + 1] < s) m++;
+      const fs = s <= sg[0] ? 0 : s >= sg[sg.length - 1] ? 1 : (s - sg[m]) / (sg[m + 1] - sg[m]);
+      const at = (tab) => tab[k] + fx * ((tab[k + 1] || 0) - tab[k]);
+      return Math.max(0, at(tr.tabs[m]) * (1 - fs) + at(tr.tabs[Math.min(m + 1, sg.length - 1)]) * fs);
+    };
+
     // F: nbins x nd matrix, counts per unit dN/dlnd (#/cm3); optional per-charge pieces
     S.operator = (cfg, perCharge) => {
       const { pen, ph, dw } = S.penetration(cfg);
+      const traj = cfg.scanning === "trajectory";
       const Zs = tEx.map((t) => S.Zstar(cfg.scanning === "residence" ? S.Vbar(t) : S.V(t)));
+      const TR = traj ? S.trajTF() : null;
       const kmax = cfg.charges === "multiple" ? p.max_charge : 1;
       const gam = Math.pow(p.r1 / p.r2, 2), I = 0.5 * (1 + gam), kap = p.L * p.r2 / (p.r2 * p.r2 - p.r1 * p.r1);
       const Gf = 4 * Math.pow(1 + beta, 2) / (1 - gam) * (I + Math.pow(2 * (1 + beta) * kap, -2));
@@ -867,7 +932,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
           const reach = beta + (sig ? 6 * sig : 0);
           for (let j = 0; j < tEx.length; j++) {
             const Zt = Zk / Zs[j];
-            if (Math.abs(Zt - 1) < reach) R[j][i] = transfer(Zt, beta, sig) * fk;
+            if (traj) { if (Zt > TR.zmin * 0.9 && Zt < TR.zmax * 1.1) R[j][i] = S.trajTransfer(Zt, sig) * fk; }
+            else if (Math.abs(Zt - 1) < reach) R[j][i] = transfer(Zt, beta, sig) * fk;
           }
         }
         parts.push(matmul(M, R));
@@ -878,7 +944,9 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 
     S.inversionGrid = (m = 64, cfg) => {
       const ph = physics(g, "kim2005", cfg ? chiOf(cfg) : 1);
-      let dlo = ph.dFromMobility(S.Zstar(p.V1), 1), dhi = ph.dFromMobility(S.Zstar(p.V2), 1);
+      let zf = 1;
+      if (cfg && cfg.scanning === "trajectory") { const tr = S.trajTF(); let b = 0; for (let k = 0; k < tr.nb; k++) if (tr.tabs[0][k] > tr.tabs[0][b]) b = k; zf = Math.exp(tr.x0 + (b + 0.5) * tr.hb); }
+      let dlo = ph.dFromMobility(S.Zstar(p.V1) * zf, 1), dhi = ph.dFromMobility(S.Zstar(p.V2) * zf, 1);
       if (cfg && cfg.growth === "kappa") { dlo /= growthFactor(dlo, p.kappa, p.rh_inst, g.T); dhi /= growthFactor(dhi, p.kappa, p.rh_inst, g.T); }
       return logspace(Math.log10(dlo), Math.log10(dhi), m);
     };
@@ -1224,7 +1292,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 <script>
 // ---- Site settings: edit these two lines ----
 window.STREAM_SITE = {
-  goatcounter: "airlab",   // GoatCounter site code (airlab.goatcounter.com)
+  goatcounter: "airlab",   // GoatCounter site code (stream-airlab.goatcounter.com)
   feedbackUrl: "",                // Link to the Google Form; while empty, feedback opens an email instead
   feedbackEmail: "sdhaniya@clarkson.edu",
 };
@@ -1279,6 +1347,7 @@ window.STREAM_SITE = {
     dd2008: { t: "Dubey, P., & Dhaniyala, S. (2008). Analysis of scanning DMA transfer functions. Aerosol Sci. Technol., 42, 544–555.", doi: "10.1080/02786820802220258" },
     dd2011: { t: "Dubey, P., & Dhaniyala, S. (2011). A new approach to calculate diffusional transfer functions of scanning DMAs. Aerosol Sci. Technol., 45, 1031–1040.", doi: "10.1080/02786826.2011.579644" },
     hd2013: { t: "He, M., & Dhaniyala, S. (2013). A multiple charging correction algorithm for scanning electrical mobility spectrometer data. J. Aerosol Sci., 61, 13–26.", doi: "10.1016/j.jaerosci.2013.03.007" },
+    ccfs2004: { t: "Collins, D. R., Cocker, D. R., Flagan, R. C., & Seinfeld, J. H. (2004). The scanning DMA transfer function. Aerosol Sci. Technol., 38, 833–850.", doi: "10.1080/027868290503082" },
     cfs2002: { t: "Collins, D. R., Flagan, R. C., & Seinfeld, J. H. (2002). Improved inversion of scanning DMA data. Aerosol Sci. Technol., 36, 1–9.", doi: "10.1080/027868202753339032" },
     mai2018: { t: "Mai, H., Kong, W., Seinfeld, J. H., & Flagan, R. C. (2018). Scanning DMA data analysis II. Integrated DMA-CPC instrument response and data inversion. Aerosol Sci. Technol., 52, 1400–1414.", doi: "10.1080/02786826.2018.1528006" },
     mw1976: { t: "Marple, V. A., & Willeke, K. (1976). Impactor design. Atmos. Environ., 10, 891–896." },
@@ -1315,7 +1384,7 @@ window.STREAM_SITE = {
     { key: "dma_loss", label: "DMA diffusion losses", sub: "inside the column", opts: [
       ["gk_leff", "Effective length, 13 m", ["gk1949", "rp1986"]], ["none", "Ignored", []] ] },
     { key: "scanning", label: "Scanning-mode classification", sub: "voltage ramp", opts: [
-      ["residence", "Residence-time-averaged voltage", ["wf1990", "dd2008"]], ["steady", "Steady state at each instant", ["wf1990"]],
+      ["trajectory", "Particle trajectories in laminar flow, Collins et al. (2004)", ["ccfs2004", "dd2008"]], ["residence", "Residence-time-averaged voltage", ["wf1990", "dd2008"]], ["steady", "Steady state at each instant", ["wf1990"]],
       ["planned:dd", "Full scanning TF, Dubey & Dhaniyala (2008, 2011): planned", ["dd2008", "dd2011"], true] ] },
     { key: "cpc_eff", label: "CPC counting efficiency", sub: "low-size cutoff", custom: "cpc_eff", opts: [
       ["exp_d50", "Exponential curve (d50, d0)", ["mertes1995"]], ["none", "Ignored (100%)", []] ] },
@@ -1329,7 +1398,7 @@ window.STREAM_SITE = {
       ["curve", "Lower detection and inlet cut curves", ["pl2003"]], ["none", "Ignored (100%)", []] ] },
   ];
   const CURRENT = { slip: "kim2005", line_diff: "gk1949", line_settle: "thomas", line_bend: "pui1987", impactor: "stk50",
-    charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "residence",
+    charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "trajectory",
     cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi" };
   const LEGACY = { slip: "davies1945", line_diff: "none", line_settle: "none", line_bend: "none", impactor: "none",
     charging: "w88", charges: "single", dma_tf: "triangle", dma_loss: "none", scanning: "steady",
