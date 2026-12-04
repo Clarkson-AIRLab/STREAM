@@ -2,9 +2,15 @@
 
 **Simulator of Train Response for Evaluating Aerosol Measurements**
 
+[![Launch STREAM](https://img.shields.io/badge/%E2%96%B6%20Launch-STREAM%20simulator-0b6e4f?style=for-the-badge)](https://clarkson-airlab.github.io/STREAM/)
+
+[![Status](https://img.shields.io/badge/status-active%20development-brightgreen)](#project-status) [![Last commit](https://img.shields.io/github/last-commit/Clarkson-AIRLab/STREAM)](https://github.com/Clarkson-AIRLab/STREAM/commits/main) [![Cite](https://img.shields.io/badge/cite-CITATION.cff-blue)](CITATION.cff)
+
+**Try it now: [clarkson-airlab.github.io/STREAM](https://clarkson-airlab.github.io/STREAM/)** — runs entirely in your browser, no installation needed.
+
 STREAM predicts what a complete aerosol measurement setup will record. Users describe their system exactly, from the aerosol source through tubing, bends, splitters, impactors, dryers, diluters and neutralizers to the instruments themselves. STREAM then simulates the signal each instrument would produce, with realistic noise. The same tool can generate the system kernel needed to invert multi-instrument data, and the large, physically faithful training sets needed for AI-based inversion.
 
-STREAM is developed by the AIR Lab at Clarkson University. It is an early research prototype; see [Project status](#project-status).
+STREAM is developed by the AIR Lab at Clarkson University and is under active development; see [Project status](#project-status) and [Recent updates](#recent-updates).
 
 ## Why STREAM
 
@@ -44,7 +50,7 @@ Planned: full scanning DMA transfer functions (Dubey & Dhaniyala, 2008, 2011), i
 
 ## Getting started
 
-Open `index.html` in a web browser. No installation is needed; all calculations run in the browser.
+Use the hosted version at **[clarkson-airlab.github.io/STREAM](https://clarkson-airlab.github.io/STREAM/)**. To run it locally, open `index.html` in a web browser. No installation is needed; all calculations run in the browser.
 
 The shared community library, saved setups and schematic reading need the hosted version of STREAM. Opened from this repository, the simulator, diagram editor and probes all work.
 
@@ -58,7 +64,18 @@ To work on the code:
 | `tests/engine_check.js` | Quick engine check: `node tests/engine_check.js` |
 | `python/stream.py` | Earlier Python version of the engine; lacks the dryer, APS, impactor and probe updates |
 
+## Recent updates
+
+- **Nov 2026** — Trajectory-based scanning DMA transfer function
+- **Oct 2026** — Download probe signals and transfer functions as CSV; upload measured data and transfer functions for comparison
+- **Oct 2026** — Site menu, About/Sources/Contact pages, and per-block transfer functions
+- **Oct 2026** — First public prototype: setup-diagram editor, probes, and referenced physics models
+
+See the [full commit history](https://github.com/Clarkson-AIRLab/STREAM/commits/main).
+
 ## Project status
+
+STREAM is updated regularly. A proposal to the U.S. National Science Foundation to expand STREAM, validate it experimentally, and release it as a community tool is under review.
 
 This is an unvalidated research prototype. The models implement the cited papers but have not yet been checked against experiments. When an inversion uses the same models that generated the data, it recovers the input by construction; the comparisons show what assumptions cost, not that the models are correct. Validating each component and full multi-instrument systems in the laboratory is the next phase of the project.
 
@@ -76,4 +93,6 @@ To be decided before the repository is made public.
 
 ## Contact
 
-Suresh Dhaniyala, AIR Lab, Clarkson University
+Suresh Dhaniyala, AIR Lab, Department of Mechanical and Aerospace Engineering, Clarkson University — sdhaniya@clarkson.edu
+
+Feedback and feature requests are welcome through [GitHub Issues](https://github.com/Clarkson-AIRLab/STREAM/issues) or the feedback link on the [STREAM site](https://clarkson-airlab.github.io/STREAM/).
