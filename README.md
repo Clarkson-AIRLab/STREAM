@@ -43,10 +43,37 @@ STREAM brings these developments to users as selectable, referenced models. Once
 | Water uptake | κ-Köhler growth (Petters & Kreidenweis, 2007) through dryers and humid lines |
 | Bipolar charging | Wiedensohler (1988) with Gunn for three or more charges; multiple charging |
 | DMA | Triangular (Knutson & Whitby, 1975) or diffusing (Stolzenburg, 1988) transfer function; scanning approximation; diffusion losses |
-| CPC | Counting efficiency curve; plumbing delay and first-order mixing |
+| CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 48 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
 | APS | Time-of-flight sizing with density and shape conversion (Stokes regime); counting efficiency |
 
 Planned: full scanning DMA transfer functions (Dubey & Dhaniyala, 2008, 2011), integrated DMA–CPC response (Mai et al., 2018), non-Stokes APS correction, optical particle counters, low-cost sensors, and composition instruments including aerosol mass spectrometer lens transmission and collection efficiency.
+
+## Instrument catalog
+
+Commercial instrument models live in one file, [`src/instruments.js`](src/instruments.js). Each model is a short entry with its specified values and the source they came from. Pick a model from the **Model** list on a CPC block, or in the Setup values, and STREAM fills in d50, d0 and the mixing time.
+
+Manufacturers rarely give every value STREAM needs, so some are derived:
+
+- **d0** (no counts below this size) comes from d90 when the maker gives one; otherwise it is set to 0.45 × d50.
+- **Mixing time τ** comes from the specified response time: T95 = 3τ, T90 = 2.3τ, T10–90 = 2.2τ.
+
+Values that are estimates rather than manufacturer specifications are listed under `assumed` and shown in the app. Replace them with your instrument's calibration certificate where you can.
+
+Whole instruments, such as the MSP WPS 1000XP, are defined the same way under `systems` and appear as templates.
+
+### Adding an instrument
+
+- **In the app:** set the values on a block and choose **Save as my model**. It is kept in your browser and appears under My models. **Download catalog entry** gives you the entry to share.
+- **In the catalog:** copy an entry in `src/instruments.js`, change the values, add the source, run `node tests/engine_check.js` and `python3 build.py`, and open a pull request. The diagram editor and the Setup values pick up new entries automatically.
+
+## Using your own data
+
+In **Results → Your measured data**:
+
+- **Load measured scan.** A CSV with time from the start of the up-scan (s) and CPC counts per record, or concentrations if the header says `cm-3` or `#/cc`. STREAM inverts it with assumptions A and B and plots it against the counts this setup should record. Set the Setup values to match the run. **Download an example scan file** shows the format.
+- **Load reference distribution.** Diameter (nm, or µm if the header says so) and dN/dlogDp from another instrument, overlaid on the inversions for validation.
+
+Files stay in your browser. Live streaming from instruments is planned (see Project status).
 
 ## Getting started
 
@@ -59,6 +86,7 @@ To work on the code:
 | Path | Contents |
 | --- | --- |
 | `src/engine.js` | Physics engine (reference version). Runs in the browser and in Node. |
+| `src/instruments.js` | Instrument catalog: commercial models and whole-instrument templates, with sources |
 | `src/page.src.html`, `src/diagram.*` | Page layout, setup-diagram editor and probe panel |
 | `build.py` | Rebuilds `index.html` after editing `src/`: `python3 build.py` |
 | `tests/engine_check.js` | Quick engine check: `node tests/engine_check.js` |
@@ -66,6 +94,7 @@ To work on the code:
 
 ## Recent updates
 
+- **Dec 2026** — Instrument catalog with 48 CPC models and the MSP WPS template; save your own models; invert measured scans and compare with reference distributions
 - **Nov 2026** — Trajectory-based scanning DMA transfer function
 - **Oct 2026** — Download probe signals and transfer functions as CSV; upload measured data and transfer functions for comparison
 - **Oct 2026** — Site menu, About/Sources/Contact pages, and per-block transfer functions

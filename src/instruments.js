@@ -1,0 +1,192 @@
+// STREAM instrument catalog.
+//
+// Every commercial instrument model STREAM knows about is one entry in this file. To add a model,
+// copy an entry, change the values, give your source, and open a pull request. Nothing else in the
+// code needs to change: the diagram editor and the Setup values panel list every entry automatically.
+// You can also save a model from inside the app ("Save as my model") and download its entry.
+//
+// Entry fields (CPC):
+//   id        unique, lowercase, e.g. "tsi-3750"
+//   maker     manufacturer as sold today (former maker in notes)
+//   model     model name or number
+//   status    "current" or "discontinued"
+//   fluid     working fluid
+//   d50_nm    50% counting-efficiency diameter, as specified
+//   d90_nm    90% diameter, if the maker gives one (used to set d0)
+//   d0_nm     size below which nothing is counted, if known; otherwise derived (see below)
+//   flow_lpm  aerosol (counting) flow through the optics
+//   inlet_lpm inlet flow options, if different
+//   resp      response time as specified: { kind: "T95" | "T90" | "T10-90" | "T63", s: seconds }
+//   tau_s     mixing time constant, if known directly; otherwise derived from resp
+//   max_conc  single-count upper limit, particles/cm³
+//   notes     anything a user should know
+//   assumed   list of fields that are STREAM estimates, not manufacturer values
+//   sources   [{ t: title, u: url }]
+//
+// STREAM's CPC model: efficiency = 1 − exp(−ln2·(d − d0)/(d50 − d0)) and a first-order mixing
+// response with time constant τ.
+//   d0 from d90: d0 = (3.32·d50 − d90)/2.32 (from the same curve). Without d90: d0 = 0.45·d50.
+//   τ from response time: T95 = 3.0τ, T90 = 2.3τ, T10-90 = 2.2τ, T63 = τ. Specified response times
+//   include some transport delay, so τ from T95 is an upper bound on the mixing time.
+(function (root) {
+  "use strict";
+  const TSI_CAT = { t: "TSI Particle Instruments catalog (CPC comparison chart)", u: "https://tsi.com/getmedia/46813296-bb91-4fe6-b44e-bce3df9b8a43/5867291247_Particle-Catalog_1931001_RevS_Web.pdf?ext=.pdf" };
+  const TSI_3750_10 = { t: "TSI CPC 3750-10 specification sheet", u: "https://tsi.com/getmedia/045b017d-2d53-4f7b-9f5c-847c7a89c7c1/6392117417_2024_PI_3750-10_US_5003155_RevA_Web?ext=.pdf" };
+  const TSI_3750_CEN = { t: "TSI CPC 3750-10 / 3750-CEN10 specification sheet", u: "https://tsi.com/getmedia/5b77bd57-347b-4755-a478-736d8fdafb45/3750-10_3750-CEN10_A4_5002774_RevE_web.pdf?ext=.pdf" };
+  const TSI_3772 = { t: "TSI 3772/3771 CPC manual, ch. 5", u: "https://downloads.psl.noaa.gov/psd3/cruises/CAPRICORN_2016/Investigator/CAPRICORN/CAPRICORN_Aerosols/Manuals/3772-3771-part_2.pdf" };
+  const TSI_3010 = { t: "TSI 3010 product information (with comparison chart)", u: "https://bodc.ac.uk/data/documents/nodb/pdf/tsi3010_cpc.pdf" };
+  const GRIMM = { t: "GRIMM 5410–5421 CPC line (Durag)", u: "https://yodify.com/Products/RKonlZ/GRIMM-Model-5410-5421-Condensation-Counter" };
+  const KANG = { t: "Kangasluoma et al. (2017), AMT 10, 2271", u: "https://amt.copernicus.org/articles/10/2271/2017/amt-10-2271-2017.pdf" };
+
+  const CPC = [
+    // ---------------- TSI, butanol / alcohol, current
+    { id: "tsi-3750", maker: "TSI", model: "3750", status: "current", fluid: "n-butanol", d50_nm: 7, flow_lpm: 1.0, resp: { kind: "T95", s: 2 }, max_conc: 1e5,
+      notes: "Standard 4th-generation butanol CPC; SMPS detector. Response time from the 3750-10 sheet (same platform).", sources: [TSI_CAT, TSI_3750_10] },
+    { id: "tsi-3750-10", maker: "TSI", model: "3750-10", status: "current", fluid: "n-butanol", d50_nm: 10, d90_nm: 20, flow_lpm: 1.0, resp: { kind: "T95", s: 2 }, max_conc: 1e5,
+      notes: "D90 is specified as below 20 nm; 20 nm is used, so d0 is a lower bound.", sources: [TSI_3750_10, TSI_3750_CEN] },
+    { id: "tsi-3750-cen10", maker: "TSI", model: "3750-CEN10", status: "current", fluid: "n-butanol", d50_nm: 10, d90_nm: 20, flow_lpm: 1.0, resp: { kind: "T95", s: 2 }, max_conc: 1e5,
+      notes: "EN 16976 calibration with silver particles.", sources: [TSI_3750_CEN] },
+    { id: "tsi-3752", maker: "TSI", model: "3752", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 3 }, max_conc: 1e5,
+      notes: "Photometric mode to 1e7 cm⁻³. T95 < 3 s at high inlet flow, < 4 s at low flow.", sources: [TSI_CAT, { t: "TSI 3752 specification sheet", u: "https://TSI.com/getmedia/168d681a-435e-404c-9fcb-5dfa0047d541/3752_US_5002013_RevB_Web?ext=.pdf" }] },
+    { id: "tsi-3756", maker: "TSI", model: "3756", status: "current", fluid: "n-butanol", d50_nm: 2.5, flow_lpm: 0.05, inlet_lpm: [0.3, 1.5], tau_s: 0.27, max_conc: 3e5, assumed: ["tau_s"],
+      notes: "Successor to the 3776. Response time not found; τ taken from the 3776 high-flow T95.", sources: [TSI_CAT] },
+    { id: "tsi-3757-50", maker: "TSI", model: "3757 Nano Enhancer + 3750", status: "current", fluid: "DEG + n-butanol", d50_nm: 1.4, flow_lpm: 1.0, tau_s: 0.7, max_conc: 3e5, assumed: ["tau_s"],
+      notes: "D50 1.4 nm mobility (1.1 nm geometric), NaCl. Response time not found; τ assumed equal to the 3750.", sources: [TSI_CAT, KANG] },
+    { id: "tsi-3790a", maker: "TSI", model: "3790A EECPC", status: "current", fluid: "n-butanol", d50_nm: 23, d90_nm: 41, flow_lpm: 1.0, resp: { kind: "T95", s: 5 }, max_conc: 1e4,
+      notes: "Engine-exhaust CPC, PMP / ISO 27891 at 23 nm. External vacuum.", sources: [{ t: "TSI 3790A / 3790A-10 specification sheet", u: "https://tsi.com/getmedia/b47c8afa-2dbe-4174-8783-aa167723d012/6853507888_2024_PI_3790A-and-3790A-10-EECPCs_US-5001112_RevK_Web.pdf?ext=.pdf" }] },
+    { id: "tsi-3790a-10", maker: "TSI", model: "3790A-10 EECPC", status: "current", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 5 }, max_conc: 1e4,
+      notes: "10 nm version of the 3790A. Response time assumed equal to the 3790A.", assumed: ["tau_s"], sources: [TSI_CAT] },
+    { id: "tsi-3007", maker: "TSI", model: "3007 handheld", status: "current", fluid: "isopropanol", d50_nm: 10, flow_lpm: 0.1, resp: { kind: "T95", s: 9 }, max_conc: 1e5,
+      notes: "Battery handheld. Accuracy ±20%.", sources: [TSI_CAT, { t: "TSI 3007 datasheet", u: "https://www.atecorp.com/getmedia/0d6ac6cb-86db-468d-8bd7-25e16d661031/TSI-3007-datasheet.pdf?ext=.pdf" }] },
+    { id: "tsi-8525", maker: "TSI", model: "8525 P-Trak", status: "current", fluid: "isopropanol", d50_nm: 20, flow_lpm: 0.1, tau_s: 3, max_conc: 5e5, assumed: ["d50_nm", "tau_s"],
+      notes: "Specified size range 0.02–1 µm; 20 nm used as d50. Response time not found; τ assumed equal to the 3007.", sources: [{ t: "TSI P-Trak 8525 datasheet", u: "https://www.transcat.ca/media/pdf/tsiincorporated-ptrak-8525-datasheet.pdf" }] },
+    // ---------------- TSI, water, current
+    { id: "tsi-3789", maker: "TSI", model: "3789 (2.2 nm setting)", status: "current", fluid: "water", d50_nm: 2.2, flow_lpm: 0.3, inlet_lpm: [0.6, 1.5, 2.5], resp: { kind: "T10-90", s: 0.6 }, max_conc: 2e5,
+      notes: "User-adjustable D50 through growth-section temperatures.", sources: [TSI_CAT, { t: "TSI 3789 WCPC specification sheet", u: "https://olil.lv/wp-content/uploads/2024/07/5677187537_3789-WCPC_A4-5002240_RevC_Web.pdf" }] },
+    { id: "tsi-3789-7", maker: "TSI", model: "3789 (7 nm setting)", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.3, inlet_lpm: [0.6, 1.5, 2.5], resp: { kind: "T10-90", s: 0.6 }, max_conc: 2e5,
+      notes: "Same instrument at the 7 nm temperature setting.", sources: [TSI_CAT, { t: "TSI 3789 WCPC specification sheet", u: "https://olil.lv/wp-content/uploads/2024/07/5677187537_3789-WCPC_A4-5002240_RevC_Web.pdf" }] },
+    { id: "tsi-3783", maker: "TSI", model: "3783 EPC", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.12, tau_s: 0.5, max_conc: 1e6, assumed: ["tau_s"],
+      notes: "Environmental particle counter for high-concentration sites. Response time not found; τ assumed.", sources: [TSI_CAT, { t: "TSI 3783 brochure", u: "https://apellaser.ro/wp-content/uploads/2023/12/Brochure-Environmental-Particle-Counter-3783.pdf" }] },
+    { id: "tsi-3001", maker: "TSI", model: "3001/3002 OmniCount", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 0.1, tau_s: 1, max_conc: 2e5, assumed: ["d50_nm", "tau_s"],
+      notes: "D50 specified as below 10 nm; 10 nm used. Accuracy ±20%. Response time not found.", sources: [{ t: "TSI OmniCount specification sheet", u: "https://tsi.com/getmedia/ecf1243b-6094-40c4-b6b3-6ea4485cd2ef/PI_2025_OmniCount-Spec-Sheet_US_5003268_RevD_web.pdf" }] },
+    { id: "tsi-9001", maker: "TSI", model: "AeroTrak 9001 cleanroom", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 2.83, tau_s: 0.5, assumed: ["tau_s"],
+      notes: "Laminar-flow water CPC at 0.1 CFM. Response time given only as fast; τ assumed.", sources: [{ t: "TSI AeroTrak 9001 specification sheet", u: "https://tsi.com/getmedia/661771d4-946d-4725-814c-b7cd7f37d853/AeroTrak-CPC-9001_US_5001667_RevF_Web" }] },
+    // ---------------- TSI, discontinued (still common in labs and archived data)
+    { id: "tsi-3010", maker: "TSI", model: "3010", status: "discontinued", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 5 }, max_conc: 1e4,
+      notes: "Counting efficiency depends strongly on the saturator–condenser temperature difference (Mertes et al., 1995).", sources: [TSI_3010] },
+    { id: "tsi-3022a", maker: "TSI", model: "3022A", status: "discontinued", fluid: "n-butanol", d50_nm: 7, flow_lpm: 0.3, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 13 }, max_conc: 1e7,
+      notes: "T95 < 13 s at high inlet flow, < 20 s at low flow. Photometric above 1e4 cm⁻³.", sources: [{ t: "TSI 3022A product information", u: "https://epic2-clone.awi.de/id/eprint/27246/1/TSI1999a.pdf" }] },
+    { id: "tsi-3025a", maker: "TSI", model: "3025A UCPC", status: "discontinued", fluid: "n-butanol", d50_nm: 3, flow_lpm: 0.03, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 1 }, max_conc: 1e5,
+      notes: "T95 1 s in high-flow mode, < 5 s in low-flow mode.", sources: [{ t: "TSI 3025A product information", u: "https://www.bodc.ac.uk/data/documents/nodb/pdf/tsi3025a_cpc.pdf" }] },
+    { id: "tsi-3771", maker: "TSI", model: "3771", status: "discontinued", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 3 }, max_conc: 1e4, sources: [TSI_3772] },
+    { id: "tsi-3772", maker: "TSI", model: "3772", status: "discontinued", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 3 }, max_conc: 1e4, sources: [TSI_3772] },
+    { id: "tsi-3775", maker: "TSI", model: "3775", status: "discontinued", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, inlet_lpm: [0.3, 1.5], tau_s: 1, max_conc: 1e7, assumed: ["tau_s"],
+      notes: "Photometric above 5e4 cm⁻³. Response time not found; τ assumed equal to the 3772.", sources: [{ t: "TSI particle technology catalog (3776, 3775, 3772)", u: "https://www.acomee.com.mx/catalogos/catalogost/TSI-INSTRUMENTS PARTICLE TECHNOLOGY.pdf" }] },
+    { id: "tsi-3776", maker: "TSI", model: "3776 UCPC", status: "discontinued", fluid: "n-butanol", d50_nm: 2.5, flow_lpm: 0.05, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 0.8 }, max_conc: 3e5,
+      notes: "T95 < 0.8 s in high-flow mode, < 5 s in low-flow mode. Efficiency curve: Shi et al. (2005).", sources: [{ t: "TSI 3776 specification sheet", u: "https://downloads.psl.noaa.gov/psd3/arctic/tiksi/aerosol/cpc/0_docs/ultrafine_CPC_3776.pdf" }] },
+    { id: "tsi-3781", maker: "TSI", model: "3781 WCPC", status: "discontinued", fluid: "water", d50_nm: 6, flow_lpm: 0.6, resp: { kind: "T95", s: 2 }, max_conc: 5e5, assumed: ["flow_lpm"],
+      sources: [{ t: "TSI 3781 product page", u: "https://tsi.com/discontinued-products/water-based-condensation-particle-counter-3781" }] },
+    { id: "tsi-3782", maker: "TSI", model: "3782 WCPC (10 nm)", status: "discontinued", fluid: "water", d50_nm: 10.8, flow_lpm: 0.6, tau_s: 1, assumed: ["flow_lpm", "tau_s"],
+      notes: "Measured D50 10.8 nm for sucrose at the 10 nm setting, 19.8 nm at the 20 nm setting.", sources: [{ t: "Water-based CPCs for environmental monitoring of ultrafine particles (EPA HERO 5760059)", u: "https://hero.epa.gov/hero/index.cfm/reference/details/reference_id/5760059" }] },
+    { id: "tsi-3785", maker: "TSI", model: "3785 WCPC", status: "discontinued", fluid: "water", d50_nm: 5, flow_lpm: 1.0, tau_s: 0.5, assumed: ["flow_lpm", "tau_s"],
+      notes: "Discontinued 2010; replaced by the 3787 and 3788.", sources: [{ t: "TSI 3785 product page", u: "https://tsi.com/discontinued-products/water-based-condensation-particle-counter-3785" }] },
+    { id: "tsi-3786", maker: "TSI", model: "3786 UWCPC", status: "discontinued", fluid: "water", d50_nm: 2.5, flow_lpm: 0.3, tau_s: 0.3, assumed: ["d50_nm", "flow_lpm", "tau_s"],
+      notes: "Ultrafine water CPC (Iida et al., 2008). Check your calibration certificate.", sources: [KANG] },
+    { id: "tsi-3787", maker: "TSI", model: "3787 WCPC", status: "discontinued", fluid: "water", d50_nm: 5, flow_lpm: 0.6, resp: { kind: "T10-90", s: 0.3 }, assumed: ["d50_nm", "flow_lpm"],
+      notes: "General-purpose water CPC. D50 and flow not confirmed from a primary source.", sources: [{ t: "TSI 3787 product page", u: "https://tsi.com/discontinued-products/general-purpose-water-based-condensation-particle-counter-(cpc)-3787" }] },
+    { id: "tsi-3788", maker: "TSI", model: "3788 N-WCPC", status: "discontinued", fluid: "water", d50_nm: 2.5, flow_lpm: 0.3, resp: { kind: "T10-90", s: 0.1 }, max_conc: 4e5, assumed: ["flow_lpm"],
+      notes: "Rise time < 100 ms.", sources: [{ t: "TSI 3788 product page", u: "https://tsi.com/discontinued-products/nano-water-based-condensation-particle-counter-(cpc)-3788" }] },
+    // ---------------- GRIMM / Durag
+    { id: "grimm-5410", maker: "GRIMM (Durag)", model: "5410", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.6, resp: { kind: "T10-90", s: 3 }, max_conc: 1e5,
+      notes: "Also sold with 1.0 L/min flow. D50 for tungsten oxide. Photometric to 1e7 cm⁻³.", sources: [{ t: "GRIMM 5410 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/application-precise-detection-instruments-for-automotive-industry-automobile-ground-transport" }, GRIMM] },
+    { id: "grimm-5412", maker: "GRIMM (Durag)", model: "5412", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.6, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5, assumed: ["flow_lpm"],
+      notes: "Compact model with integrated pump.", sources: [GRIMM] },
+    { id: "grimm-5420", maker: "GRIMM (Durag)", model: "5420 rack", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5, assumed: ["flow_lpm"],
+      sources: [{ t: "GRIMM 5420 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/19-rack-based-condensation-particle-counter-699885" }] },
+    { id: "grimm-5421", maker: "GRIMM (Durag)", model: "5421", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5,
+      sources: [{ t: "GRIMM 5421 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/upgradeable-19-699877" }] },
+    { id: "grimm-5421-cen", maker: "GRIMM (Durag)", model: "5421-TR-CEN", status: "current", fluid: "n-butanol", d50_nm: 10, flow_lpm: 0.3, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5, assumed: ["flow_lpm"],
+      notes: "EN 16976 version.", sources: [{ t: "GRIMM CPC 5421 / 5421-TR-CEN", u: "https://www.directindustry.com/prod/durag-group/product-9067-2698730.html" }] },
+    // ---------------- Airmodus / Envea
+    { id: "airmodus-a20", maker: "Airmodus (Envea)", model: "A20 bCPC", status: "current", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, tau_s: 0.4, max_conc: 5e5, assumed: ["flow_lpm", "tau_s"],
+      notes: "Cut-off configurable 3–23 nm; set d50 from your certificate.", sources: [{ t: "Airmodus A20 (DirectIndustry)", u: "https://www.directindustry.com/prod/envea/product-23554-2859525.html" }] },
+    { id: "airmodus-a20-uf", maker: "Airmodus (Envea)", model: "A20-UF", status: "current", fluid: "n-butanol", d50_nm: 3, flow_lpm: 1.0, resp: { kind: "T95", s: 1.15 }, assumed: ["flow_lpm"],
+      sources: [{ t: "Airmodus A20-UF bCPC", u: "https://www.directindustry.com/prod/envea/product-23554-2859560.html" }] },
+    { id: "airmodus-a20-cen", maker: "Airmodus (Envea)", model: "A20-CEN", status: "current", fluid: "n-butanol or propylene glycol", d50_nm: 10, flow_lpm: 1.05, tau_s: 0.4, assumed: ["tau_s"],
+      notes: "Flow from the PG version.", sources: [{ t: "Airmodus A20 variants", u: "https://www.directindustry.com/prod/envea/product-23554-2859526.html" }, { t: "A20-CEN pgCPC", u: "https://www.directindustry.com/prod/envea/product-23554-2859531.html" }] },
+    { id: "airmodus-a20-hf", maker: "Airmodus (Envea)", model: "A20-HF", status: "current", fluid: "n-butanol or propylene glycol", d50_nm: 7, flow_lpm: 2.3, tau_s: 0.4, assumed: ["tau_s"],
+      notes: "High-flow version for cleanrooms and eddy covariance; 4–10 nm cut-offs on request.", sources: [{ t: "Airmodus A20-HF", u: "https://www.directindustry.com/prod/envea/product-23554-2859535.html" }] },
+    // ---------------- Brechtel
+    { id: "brechtel-1720", maker: "Brechtel", model: "1720 MCPC", status: "current", fluid: "n-butanol", d50_nm: 7, resp: { kind: "T63", s: 0.18 }, assumed: ["d50_nm"],
+      notes: "Mixing CPC; detector in the Brechtel SEMS. Flow not found. D50 from the related aMCPC.", sources: [{ t: "Brechtel 1720 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/mixing-condensation-particle-counter-mcpc-589442" }] },
+    { id: "brechtel-9403", maker: "Brechtel", model: "9403 aMCPC", status: "current", fluid: "n-butanol", d50_nm: 7, resp: { kind: "T63", s: 0.18 },
+      notes: "Advanced mixing CPC (ARM). The 180 ms response is used as τ.", sources: [{ t: "ARM aMCPC instrument handbook", u: "https://www.arm.gov/publications/tech_reports/handbooks/doe-sc-arm-tr-257.pdf" }] },
+    // ---------------- Cambustion
+    { id: "cambustion-5210", maker: "Cambustion", model: "5210", status: "current", fluid: "not stated", d50_nm: 5, resp: { kind: "T63", s: 0.02 }, max_conc: 1e5,
+      notes: "Wickless mixing design; T10-90 about 40 ms.", sources: [{ t: "Cambustion CPC brochure", u: "https://cambustion.com/files/1739368578-cambustion-cpc-brochure.pdf" }] },
+    // ---------------- Aerosol Dynamics / Aerosol Devices
+    { id: "adi-magic-250", maker: "Aerosol Dynamics", model: "MAGIC 250", status: "current", fluid: "water", d50_nm: 5, flow_lpm: 0.3, tau_s: 0.3, assumed: ["d50_nm", "flow_lpm", "tau_s"],
+      notes: "Lower threshold given as below 6 nm. Portable, motion-tolerant.", sources: [{ t: "MAGIC 250 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/water-based-condensation-particle-counter-1037954" }] },
+    { id: "adi-magic-210lp", maker: "Aerosol Dynamics", model: "MAGIC 210-LP", status: "discontinued", fluid: "water", d50_nm: 5, flow_lpm: 0.3, tau_s: 0.3, assumed: ["d50_nm", "flow_lpm", "tau_s"],
+      notes: "Low-pressure version for aircraft; replaced by the MAGIC 250-LP. Pressure-dependent efficiency: Weber et al. (2023).", sources: [{ t: "Weber et al. (2023), AMT 16, 3505", u: "https://amt.copernicus.org/articles/16/3505/2023/" }] },
+    // ---------------- Palas
+    { id: "palas-envi-cpc-100", maker: "Palas", model: "ENVI-CPC 100", status: "current", fluid: "n-butanol", d50_nm: 7, flow_lpm: 0.9, tau_s: 1, max_conc: 7e4, assumed: ["tau_s"],
+      notes: "Nafion dryer at the inlet.", sources: [{ t: "Palas ENVI-CPC 100 datasheet", u: "https://hrdina-kubo.flox.cz/files/produkty/mereni-aerosolu/envicpc100-en-datasheet.pdf" }] },
+    { id: "palas-uf-cpc-50", maker: "Palas", model: "UF-CPC 50", status: "current", fluid: "various", d50_nm: 7, resp: { kind: "T90", s: 2.8 }, assumed: ["d50_nm"],
+      notes: "Universal-fluid CPC; d50 depends on fluid and saturator temperature (about 3 nm reported for the UF-CPC 100). Set d50 from your certificate.", sources: [{ t: "Palas UF-CPC 50", u: "https://hrdina-kubo.flox.cz/en/p/441/uf-cpc-50" }] },
+    // ---------------- Kanomax
+    { id: "kanomax-3650", maker: "Kanomax", model: "3650 Fast CPC", status: "current", fluid: "alcohol", d50_nm: 1.9, tau_s: 0.3, assumed: ["d50_nm", "tau_s"],
+      notes: "Minimum detectable size 1.9 nm is quoted; whether that is d50 is not stated. Response time not found.", sources: [{ t: "Kanomax Fast CPC 3650 (IPROS)", u: "https://mono.ipros.com/product/detail/2000433976/" }] },
+    // ---------------- other
+    { id: "hct-wcpc-cleanroom", maker: "HCT", model: "water CPC, 2.83 L/min", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 2.83, resp: { kind: "T95", s: 0.8 },
+      notes: "Cleanroom water CPC.", sources: [{ t: "HCT 2014 product catalog", u: "https://www.scribd.com/document/351339999/2014-Product-Catalog-Rev5" }] },
+    { id: "teledyne-651", maker: "Teledyne API", model: "651", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.6, inlet_lpm: [0.6, 3.0], resp: { kind: "T95", s: 3 }, assumed: ["d50_nm"],
+      notes: "T95 < 3 s at 3 L/min, < 5 s at 0.6 L/min. D50 not found.", sources: [{ t: "Teledyne API 651 (ATEC)", u: "https://www.atecorp.com/products/teledyne-api/651" }] },
+    { id: "avl-ufpm", maker: "AVL", model: "Ultrafine Particle Monitor", status: "current", fluid: "not stated", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T90", s: 1 }, max_conc: 1e5, assumed: ["d50_nm"],
+      notes: "Ambient UFP monitor. D50 not found.", sources: [{ t: "AVL UFP monitor", u: "https://www.avl.com/en/testing-solutions/all-testing-products-and-software/emission-analysis-and-measurement/avl-ultrafine-particle-monitor" }] },
+  ];
+
+  // ------------------------------------------------------------ systems (templates built from data)
+  // A system is a whole instrument made of blocks. Node fields: k (local key), type, label, x, y,
+  // params, model (catalog id). Edge fields: from, to, plus tube values. Add one here and it appears
+  // as a template card.
+  const SYSTEMS = [
+    { key: "wps", name: "MSP WPS 1000XP", maker: "MSP (now TSI)",
+      desc: "Wide-range particle spectrometer: 1.0 L/min inlet split into a DMA–CPC (0.3 L/min, 10–500 nm) and a laser particle spectrometer (0.7 L/min, 0.35–10 µm).",
+      aerosol: [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [10, 2e-6, 1.8]],
+      notes: "The WPS steps the DMA voltage (about 3 s per channel, about 5 min for a full scan). STREAM scans continuously, so a slow up-scan stands in for the steps. The DMA geometry is not published; a long column is assumed. The internal CPC's d50 is not published; 10 nm is assumed from the stated lower size limit. The LPS is shown but not simulated yet.",
+      sources: [{ t: "Liu et al. (2010), A wide-range particle spectrometer for aerosol measurement from 0.010 µm to 10 µm, AAQR 10, 125–139", u: "https://aaqr.org/articles/aaqr-09-10-oa-0062.pdf" }],
+      nodes: [
+        { k: "s", type: "source", label: "Aerosol source", x: 90, y: 210 },
+        { k: "sp", type: "splitter", label: "WPS inlet split", x: 260, y: 210 },
+        { k: "n", type: "neutralizer", label: "WPS neutralizer", x: 450, y: 130 },
+        { k: "d", type: "dma", label: "WPS DMA", x: 640, y: 130, params: { column: "long", sheath_lpm: 3, aerosol_lpm: 0.3, v_start: 10, v_end: 9500, scan_s: 150, bin_s: 1, loss_m: 13 } },
+        { k: "c", type: "cpc", label: "WPS CPC", x: 840, y: 130, params: { d50_nm: 10, d0_nm: 4.5, tau_s: 1 } },
+        { k: "o", type: "opc", label: "WPS LPS", x: 450, y: 310, params: { flow_lpm: 0.7, dmin_um: 0.35, dmax_um: 10, channels: 24 } },
+      ],
+      edges: [
+        { from: "s", to: "sp", length_m: 1, id_mm: 6.35, flow_lpm: 1.0 },
+        { from: "sp", to: "n", length_m: 0.1, id_mm: 4.6 },
+        { from: "n", to: "d" },
+        { from: "d", to: "c", length_m: 0.2, id_mm: 4.6 },
+        { from: "sp", to: "o", length_m: 0.1, id_mm: 4.6, flow_lpm: 0.7 },
+      ] },
+  ];
+
+  const RESP = { "T95": 3.0, "T90": Math.LN10, "T10-90": Math.log(9), "T63": 1 };
+  // The values STREAM uses for a CPC entry, with where each came from.
+  function cpcParams(e) {
+    let d0, d0from;
+    if (e.d0_nm != null) { d0 = e.d0_nm; d0from = "given"; }
+    else if (e.d90_nm != null) { d0 = Math.max(0, (Math.log(10) / Math.LN2 * e.d50_nm - e.d90_nm) / (Math.log(10) / Math.LN2 - 1)); d0from = `from d90 = ${e.d90_nm} nm`; }
+    else { d0 = 0.45 * e.d50_nm; d0from = "assumed 0.45 × d50"; }
+    let tau, taufrom;
+    if (e.tau_s != null) { tau = e.tau_s; taufrom = (e.assumed || []).includes("tau_s") ? "assumed" : "given"; }
+    else if (e.resp && RESP[e.resp.kind]) { tau = e.resp.s / RESP[e.resp.kind]; taufrom = `from ${e.resp.kind} = ${e.resp.s} s`; }
+    else { tau = 0.6; taufrom = "default"; }
+    return { d50_nm: e.d50_nm, d0_nm: +d0.toFixed(2), tau_s: +tau.toFixed(3), d0from, taufrom };
+  }
+
+  const api = { cpc: CPC, systems: SYSTEMS, cpcParams };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM_CATALOG = api;
+})(typeof self !== "undefined" ? self : this);
