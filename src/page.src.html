@@ -275,6 +275,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       </div>
       <div class="stage">
         <div class="name"><b>CPC</b><span>with plumbing</span></div>
+        <div class="fld"><label for="cpcModel">Model</label><select id="cpcModel"><option value="">Custom values</option></select></div>
         <div class="fld"><label for="tpl">Plumbing delay <small>s</small></label><input id="tpl" type="number" value="1" step="0.1" min="0"></div>
         <div class="fld"><label for="tau">Mixing time τ <small>s</small></label><input id="tau" type="number" value="0.6" step="0.1" min="0.05"></div>
         <div class="fld"><label for="c50">d50 <small>nm</small></label><input id="c50" type="number" value="7" step="0.5" min="1.5"></div>
@@ -303,15 +304,27 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-res">Results</h2>
       <span class="eyebrow" id="info"></span>
     </div>
+    <div class="card" id="meas-card">
+      <div><h3>Your measured data</h3><p class="delta">Load a measured DMA–CPC scan to invert it with assumptions A and B, and compare it with what this setup should record. Load a reference size distribution from another instrument to check the inversions against it. Files stay in your browser.</p></div>
+      <div class="runbar">
+        <label class="small filebtn">Load measured scan<input type="file" id="measFile" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+        <button type="button" class="small" id="measRm" hidden>Remove scan</button>
+        <label class="small filebtn">Load reference distribution<input type="file" id="refFile" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+        <button type="button" class="small" id="refRm" hidden>Remove reference</button>
+        <button type="button" class="small" id="measEx">Download an example scan file</button>
+      </div>
+      <p class="formmsg" id="measMsg" role="status"></p>
+      <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the Setup values (voltages, scan time, flows, CPC model) to match the run. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
+    </div>
     <div class="results">
       <div class="card">
-        <div><h3>Size distribution</h3><p class="delta">Input aerosol and the two inversions of the same simulated counts</p></div>
+        <div><h3>Size distribution</h3><p class="delta" id="c1sub">Input aerosol and the two inversions of the same simulated counts</p></div>
         <div class="legend" id="lg1"></div>
         <label class="chk"><input type="checkbox" id="logy"> Log scale (always on when an APS is in the setup)</label>
         <div class="chart" id="c1"></div>
       </div>
       <div class="card">
-        <div><h3>Raw CPC counts during the scan</h3><p class="delta">Counts per bin; shaded part comes from multiply charged particles</p></div>
+        <div><h3>Raw CPC counts during the scan</h3><p class="delta" id="c2sub">Counts per bin; shaded part comes from multiply charged particles</p></div>
         <div class="legend" id="lg2"></div>
         <div class="chart" id="c2"></div>
       </div>
@@ -478,6 +491,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <span class="privacy">This site counts visits and feature use with GoatCounter, which uses no cookies and collects no personal information. Feedback you choose to send, including your name, goes only to the STREAM team at Clarkson University.</span></footer>
 </div>
 
+<script>/*CATALOG*/</script>
 <script type="text/plain" id="engine-src">/*ENGINE*/</script>
 <script>
 // ---- Site settings: edit these two lines ----
@@ -735,7 +749,7 @@ window.STREAM_SITE = {
         if (k) custom[v] = k.kind === "charging" ? { k1: k.k1, k2: k.k2 } : { x: k.x, y: k.y };
       }
     }));
-    return { params: p, modes, aps, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1 };
+    return { params: p, modes, aps, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
   }
 
   let timer = null, lastRun = null;
@@ -845,12 +859,16 @@ window.STREAM_SITE = {
     const [lo, hi] = r.info.dRange.map((v) => v * 1e9);
     const xmax = aps ? 20000 : 2000;
     const logy = !!aps || $("logy").checked;
-    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : [])) * (logy ? 2 : 1.08) || 1;
+    const meas = !!r.measured, ref = state.reference;
+    $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol entered in the Setup values for comparison" : "Input aerosol and the two inversions of the same simulated counts";
+    $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
+    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : []), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
     const rhInst = job.params.rh_inst != null ? job.params.rh_inst : job.params.rh_src;
     $("impInfo").textContent = r.info.impCut ? `Truth cut: ${Math.round(r.info.impCut * 1e9)} nm aerodynamic = ${Math.round(r.info.impCutGeo * 1e9)} nm dry particle size at this density, shape and RH.` : "No impactor in the Truth model.";
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
-    const lg = [{ name: "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: "SMPS, inversion B", color: "var(--s-b)" }];
+    const lg = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
     if (aps) lg.push({ name: "APS, A (dots)", color: "var(--s-a)", cls: "dash" }, { name: "APS, B (dots)", color: "var(--s-b)" });
     legend($("lg1"), lg);
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
@@ -859,6 +877,7 @@ window.STREAM_SITE = {
       { name: "SMPS A", x: A.x, y: A.y, color: "var(--s-a)", dash: true, at: (v) => interpLog(A.x, A.y, v) },
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
+    if (ref) series.push({ name: "Reference", x: ref.x, y: ref.y, color: "var(--s-mc)", width: 1.5, markers: ref.x.length <= 60, at: (v) => interpLog(ref.x, ref.y, v) });
     if (aps) series.push(
       { name: "APS A", x: aps.A.x, y: aps.A.y, color: "var(--s-a)", dash: true, width: 1.25, markers: true, at: (v) => interpLog(aps.A.x, aps.A.y, v) },
       { name: "APS B", x: aps.B.x, y: aps.B.y, color: "var(--s-b)", width: 1.25, markers: true, at: (v) => interpLog(aps.B.x, aps.B.y, v) });
@@ -870,17 +889,21 @@ window.STREAM_SITE = {
       series,
     });
     const mc = r.mean.map((v, i) => Math.max(v - r.single[i], 0));
-    const cmax = Math.max(...r.counts, ...r.invA.fit, ...r.invB.fit) * 1.08 || 1;
+    const okI = r.counts.map((c, i) => (Number.isFinite(c) ? i : -1)).filter((i) => i >= 0);
+    const tOk = okI.map((i) => r.tBins[i]), cOk = okI.map((i) => r.counts[i]);
+    const cmax = Math.max(...cOk, ...r.invA.fit, ...r.invB.fit, ...(meas ? r.mean : [])) * 1.08 || 1;
     const t = r.tBins, tEnd = t[t.length - 1] + job.params.t_bin / 2;
     const at = (arr) => (v) => { const i = Math.min(arr.length - 1, Math.max(0, Math.floor(v / job.params.t_bin))); return arr[i]; };
-    legend($("lg2"), [{ name: "Simulated counts", color: "var(--s-truth)" }, { name: "From multiply charged particles", color: "var(--s-mc)", cls: "fill" }, { name: "Fit, A", color: "var(--s-a)", cls: "dash" }, { name: "Fit, B", color: "var(--s-b)" }]);
+    legend($("lg2"), meas
+      ? [{ name: `Measured counts (${r.measured.name})`, color: "var(--s-truth)" }, { name: "Expected for this setup", color: "var(--ink-3)", cls: "dash" }, { name: "Fit, A", color: "var(--s-a)", cls: "dash" }, { name: "Fit, B", color: "var(--s-b)" }]
+      : [{ name: "Simulated counts", color: "var(--s-truth)" }, { name: "From multiply charged particles", color: "var(--s-mc)", cls: "fill" }, { name: "Fit, A", color: "var(--s-a)", cls: "dash" }, { name: "Fit, B", color: "var(--s-b)" }]);
     drawChart($("c2"), {
       label: "Raw CPC counts versus time",
       x: { domain: [0, tEnd], log: false, ticks: niceTicks(0, tEnd, 6), title: "Time from scan start (s)", fmt: (v) => v.toFixed(1) + " s" },
-      y: { domain: [0, cmax], ticks: niceTicks(0, cmax, 5), title: "Counts per bin", fmtv: (v) => v.toFixed(1) },
+      y: { domain: [0, cmax], ticks: niceTicks(0, cmax, 5), title: "Counts per bin", fmtv: (v) => (Number.isFinite(v) ? v.toFixed(1) : "no data") },
       series: [
-        { name: "Multiply charged", x: t, y: mc, color: "var(--s-mc)", area: true, areaOpacity: 0.35, noLine: true, at: at(mc) },
-        { name: "Counts", x: t, y: r.counts, color: "var(--s-truth)", width: 1.25, at: at(r.counts) },
+        meas ? { name: "Expected", x: t, y: r.mean, color: "var(--ink-3)", dash: true, width: 1.25, at: at(r.mean) } : { name: "Multiply charged", x: t, y: mc, color: "var(--s-mc)", area: true, areaOpacity: 0.35, noLine: true, at: at(mc) },
+        { name: meas ? "Measured" : "Counts", x: tOk, y: cOk, color: "var(--s-truth)", width: 1.25, at: at(r.counts) },
         { name: "Fit A", x: t, y: r.invA.fit, color: "var(--s-a)", dash: true, at: at(r.invA.fit) },
         { name: "Fit B", x: t, y: r.invB.fit, color: "var(--s-b)", at: at(r.invB.fit) },
       ],
@@ -890,12 +913,12 @@ window.STREAM_SITE = {
     const truthAt = (dd) => interpLog(r.d, r.nTrue, dd);
     const integ = (dj, y, f) => { let s = 0; for (let i = 0; i < y.length - 1; i++) { const dm = Math.sqrt(dj[i] * dj[i + 1]) * 1e9; if (f(dm)) s += 0.5 * (y[i] + y[i + 1]) * Math.log(dj[i + 1] / dj[i]); } return s; };
     const metrics = (dj, y) => ({ tot: integ(dj, y, () => true), small: integ(dj, y, (d) => d < 50), large: integ(dj, y, (d) => d > 100) });
-    const chi = (fit) => { let s = 0; r.counts.forEach((c, i) => { s += Math.pow(c - fit[i], 2) / Math.max(fit[i], 1); }); return s / r.counts.length; };
+    const chi = (fit) => { let s = 0; okI.forEach((i) => { s += Math.pow(r.counts[i] - fit[i], 2) / Math.max(fit[i], 1); }); return s / Math.max(okI.length, 1); };
     const tA = metrics(r.invA.dj, r.invA.dj.map(truthAt)), tB = metrics(r.invB.dj, r.invB.dj.map(truthAt));
     const mA = metrics(r.invA.dj, r.invA.x), mB = metrics(r.invB.dj, r.invB.x);
     const cell = (v, ref) => { const pct = ref ? (v - ref) / ref * 100 : 0; return `<td class="num">${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(2)}${ref != null ? `<div class="delta">${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%</div>` : ""}</td>`; };
     let html = `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
-      <tr><td><span class="sw2" style="background:var(--s-truth)"></span>Truth, dry, within scan range</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
+      <tr><td><span class="sw2" style="background:var(--s-truth)"></span>${meas ? "Setup aerosol (simulation input), within scan range" : "Truth, dry, within scan range"}</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-a)"></span>Inversion A</td>${cell(mA.tot, tA.tot)}${cell(mA.small, tA.small)}${cell(mA.large, tA.large)}<td class="num">${chi(r.invA.fit).toFixed(2)}</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-b)"></span>Inversion B</td>${cell(mB.tot, tB.tot)}${cell(mB.small, tB.small)}${cell(mB.large, tB.large)}<td class="num">${chi(r.invB.fit).toFixed(2)}</td></tr></tbody>`;
     if (r.aps) {
@@ -1044,6 +1067,69 @@ window.STREAM_SITE = {
     }, () => { $("libstate").textContent = "Library unavailable"; $("libstate").className = "pill"; });
     db.doc("moderation/reviews").onSnapshot((snap) => { state.reviews = snap.exists ? Object.assign({}, snap.data()) : {}; onLibraryChange(); }, () => {});
   }
+
+  // ------------------------------------------------------------ CPC model picker in the Setup values
+  const CAT = window.STREAM_CATALOG;
+  if (CAT) {
+    const groups = new Map();
+    CAT.cpc.forEach((m) => { const g = m.maker + (m.status === "discontinued" ? " (discontinued)" : ""); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); });
+    $("cpcModel").innerHTML = `<option value="">Custom values</option>` + [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) => `<option value="${esc(m.id)}">${esc(m.model)} · ${m.d50_nm} nm</option>`).join("")}</optgroup>`).join("");
+    $("cpcModel").addEventListener("change", () => {
+      const m = CAT.cpc.find((x) => x.id === $("cpcModel").value); if (!m) return;
+      const v = CAT.cpcParams(m); $("c50").value = v.d50_nm; $("c0").value = v.d0_nm; $("tau").value = v.tau_s;
+    });
+    ["c50", "c0", "tau"].forEach((id) => $(id).addEventListener("input", () => { $("cpcModel").value = ""; }));
+  }
+
+  // ------------------------------------------------------------ measured data
+  function readTwoCols(text) {
+    const t = [], y = []; let header = "";
+    text.split(/\r?\n/).forEach((line) => {
+      const L = line.trim(); if (!L || L.startsWith("#")) { if (L) header += " " + L.toLowerCase(); return; }
+      const parts = L.split(/[,;\t]|\s+/).filter(Boolean), a = parseFloat(parts[0]), b = parseFloat(parts[1]);
+      if (parts.length < 2 || !isFinite(a) || !isFinite(b)) { if (!t.length) header += " " + L.toLowerCase(); return; }
+      t.push(a); y.push(b);
+    });
+    return { t, y, header };
+  }
+  function setMeasMsg(text, err) { msg("measMsg", text, err); }
+  $("measFile").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    try {
+      const { t, y, header } = readTwoCols(await f.text());
+      if (t.length < 5) throw new Error("Couldn't find at least five rows of time (s) and counts.");
+      const order = t.map((v, i) => i).sort((a, b) => t[a] - t[b]);
+      const conc = /cm-3|cm⁻³|cm\^-3|#\/cc|\/cm3|#\/cm|concentration/.test(header);
+      state.measured = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), t: order.map((i) => t[i]), y: order.map((i) => y[i]), conc };
+      $("measRm").hidden = false;
+      const span = state.measured.t[state.measured.t.length - 1] - state.measured.t[0];
+      setMeasMsg(`Loaded ${t.length} records covering ${span.toFixed(0)} s, read as ${conc ? "concentrations (cm⁻³)" : "counts per record"}. Results now show the inversions of this scan.`);
+      if (window.streamTrack) window.streamTrack("upload-scan");
+      go();
+    } catch (err) { setMeasMsg(err.message, true); }
+  });
+  $("measRm").addEventListener("click", () => { state.measured = null; $("measRm").hidden = true; setMeasMsg(""); go(); });
+  $("refFile").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    try {
+      const { t, y, header } = readTwoCols(await f.text());
+      if (t.length < 3) throw new Error("Couldn't find at least three rows of diameter and dN/dlogDp.");
+      const um = /µm|\bum\b|micro/.test(header.split(/[,;\t]/)[0] || header);
+      const pts = t.map((d, i) => [um ? d * 1000 : d, y[i]]).filter((q) => q[0] > 0).sort((a, b) => a[0] - b[0]);
+      state.reference = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), x: pts.map((q) => q[0]), y: pts.map((q) => Math.max(q[1], 0)) };
+      $("refRm").hidden = false;
+      setMeasMsg(`Reference loaded: ${pts.length} points${um ? ", diameters read as µm" : ""}.`);
+      if (lastRun) render(lastRun.r, lastRun.job);
+    } catch (err) { setMeasMsg(err.message, true); }
+  });
+  $("refRm").addEventListener("click", () => { state.reference = null; $("refRm").hidden = true; setMeasMsg(""); if (lastRun) render(lastRun.r, lastRun.job); });
+  $("measEx").addEventListener("click", () => {
+    if (!lastRun) return;
+    const { r, job } = lastRun, q = job.params.qa * 1e6;
+    const rows = ["# Example STREAM scan file: simulated counts for the current setup, as concentrations.", "# One row per CPC record; time is from the start of the DMA up-scan.", "time_s,concentration_cm-3"];
+    r.tBins.forEach((tt, i) => { if (Number.isFinite(r.mean[i])) rows.push(`${tt.toFixed(2)},${(r.mean[i] / (q * job.params.t_bin)).toPrecision(5)}`); });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" })); a.download = "stream-example-scan.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
 
   const onRun = [];
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,

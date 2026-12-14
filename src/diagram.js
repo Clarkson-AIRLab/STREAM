@@ -5,6 +5,37 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const NS = "http://www.w3.org/2000/svg";
   const NW = 136, NH = 46, VW = 960, VH = 420;
+  const CAT = window.STREAM_CATALOG || null;
+  // ------------------------------------------------------------ instrument models (catalog + the user's own)
+  const USER_KEY = "stream.userModels.v1";
+  function userModels() { try { return JSON.parse(localStorage.getItem(USER_KEY) || "[]"); } catch (e) { return []; } }
+  function saveUserModels(list) { try { localStorage.setItem(USER_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
+  function cpcModels() { return (CAT ? CAT.cpc : []).concat(userModels().filter((m) => m.type === "cpc")); }
+  function cpcModel(id) { return id ? cpcModels().find((m) => m.id === id) || null : null; }
+  function cpcValues(m) { return CAT ? CAT.cpcParams(m) : { d50_nm: m.d50_nm, d0_nm: m.d0_nm != null ? m.d0_nm : 0.45 * m.d50_nm, tau_s: m.tau_s || 0.6, d0from: "", taufrom: "" }; }
+  function modelOptions(sel) {
+    const groups = new Map();
+    cpcModels().forEach((m) => { const g = m.user ? "My models" : m.maker + (m.status === "discontinued" ? " (discontinued)" : ""); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); });
+    return `<option value="">Custom values</option>` + [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.user ? m.model : m.model + " · " + m.d50_nm + " nm")}</option>`).join("")}</optgroup>`).join("");
+  }
+  function modelInfo(n) {
+    const m = cpcModel(n.params.model);
+    if (!m) return `<p class="delta">Pick a model to fill in its values, or enter your own.</p><div class="runbar"><button type="button" class="small" id="dgi-savemodel">Save as my model</button></div>`;
+    const v = cpcValues(m), fmtN = (x) => x >= 1e4 ? x.toExponential(0).replace("e+", "e") : x;
+    const bits = [m.fluid, m.flow_lpm ? `${m.flow_lpm} L/min through the optics` : null, m.max_conc ? `single count to ${fmtN(m.max_conc)} cm⁻³` : null].filter(Boolean).join(" · ");
+    const est = (m.assumed || []).length ? `<br><b>Estimated, not from the maker:</b> ${m.assumed.map((a) => ({ d50_nm: "d50", flow_lpm: "flow", tau_s: "mixing time", d0_nm: "d0" }[a] || a)).join(", ")}.` : "";
+    return `<p class="delta">${esc(bits)}<br>d0 ${v.d0_nm} nm (${esc(v.d0from)}); τ ${v.tau_s} s (${esc(v.taufrom)}).${m.notes ? "<br>" + esc(m.notes) : ""}${est}
+      ${(m.sources || []).map((s) => s.u ? `<br><a href="${esc(s.u)}" target="_blank" rel="noopener">${esc(s.t)}</a>` : `<br>${esc(s.t)}`).join("")}</p>
+      <div class="runbar"><button type="button" class="small" id="dgi-dlmodel">Download catalog entry</button>${m.user ? `<button type="button" class="small" id="dgi-rmmodel">Delete my model</button>` : ""}</div>`;
+  }
+  // Match free text such as "TSI 3776" or "3775 CPC" to a catalog entry (longest model number wins).
+  function matchModel(text) {
+    const t = String(text).toLowerCase().replace(/[^a-z0-9.]+/g, " ");
+    let best = null, bl = 0;
+    cpcModels().forEach((m) => { const key = String(m.model).toLowerCase().split(/[ (]/)[0].replace(/[^a-z0-9.]+/g, " ").trim(); if (key.length >= 3 && (" " + t + " ").includes(" " + key + " ") && key.length > bl) { best = m; bl = key.length; } });
+    return best;
+  }
+  function entryText(m) { const o = Object.assign({}, m); delete o.user; delete o.type; return JSON.stringify(o, null, 2) + ","; }
 
   // ------------------------------------------------------------ component catalog
   // sim: "yes" = modeled; "pass" = on the path, transmitted unchanged for now; "no" = not simulated yet
@@ -16,14 +47,14 @@
     neutralizer: { label: "Neutralizer", sim: "yes", params: [P("charges", "Charges tracked", "", 6), P("kind", "Source", "", "Radioactive", "text")] },
     dma: { label: "DMA", sim: "yes", params: [P("column", "Column", "", "long", "column"), P("sheath_lpm", "Sheath", "L/min", 3), P("aerosol_lpm", "Aerosol", "L/min", 0.3),
       P("v_start", "Voltage start", "V", 10), P("v_end", "Voltage end", "V", 9500), P("scan_s", "Up-scan", "s", 60), P("bin_s", "Count bin", "s", 0.5), P("loss_m", "Loss length", "m", 13)] },
-    cpc: { label: "CPC", sim: "yes", params: [P("d50_nm", "d50", "nm", 7), P("d0_nm", "Cutoff d0", "nm", 3), P("tau_s", "Mixing time", "s", 0.6)] },
+    cpc: { label: "CPC", sim: "yes", params: [P("model", "Model", "", "", "model"), P("d50_nm", "d50", "nm", 7), P("d0_nm", "Cutoff d0", "nm", 3), P("tau_s", "Mixing time", "s", 0.6)] },
     diluter: { label: "Diluter", sim: "yes", params: [P("factor", "Dilution factor", "×", 10)] },
     dryer: { label: "Dryer", sim: "yes", params: [P("rh_out_pct", "Outlet RH", "%", 15), P("length_m", "Length", "m", 0.3), P("id_mm", "Flow path ⌀", "mm", 10)] },
     humidifier: { label: "Humidifier", sim: "pass", params: [] },
     mixing_chamber: { label: "Mixing chamber", sim: "pass", params: [] },
     splitter: { label: "Flow splitter", sim: "pass", params: [] },
     valve: { label: "Valve", sim: "pass", params: [] },
-    opc: { label: "OPC", sim: "no", params: [] },
+    opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     aps: { label: "APS", sim: "yes", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("sample_s", "Sample time", "s", 20), P("d50_lo_um", "Lower d50", "µm", 0.6), P("cut_um", "Inlet cut", "µm", 15), P("res", "Resolution σg", "", 1.05)] },
     electrometer: { label: "Electrometer", sim: "no", params: [] },
     filter: { label: "Filter", sim: "no", params: [] },
@@ -60,6 +91,10 @@
       const s = mk("source", "Atomizer", 90, 200), dl = mk("diluter", null, 260, 200, { factor: 20 }), dr = mk("dryer", "Diffusion dryer", 430, 200), n = mk("neutralizer", null, 600, 200), d = mk("dma", "DMA (long)", 770, 120), c = mk("cpc", null, 770, 290);
       return { nodes: [s, dl, dr, n, d, c], edges: [ed(s, dl, { length_m: 0.5, id_mm: 6.35 }), ed(dl, dr, { length_m: 0.3, id_mm: 6.35 }), ed(dr, n, { length_m: 0.5, id_mm: 4.6, bends: 1 }), ed(n, d), ed(d, c, { length_m: 0.3, id_mm: 4.6 })] }; } },
   ];
+  // Whole instruments defined as data in src/instruments.js become template cards too.
+  (CAT ? CAT.systems : []).forEach((sys) => TEMPLATES.push({ key: sys.key, name: sys.name, desc: sys.desc, aerosol: sys.aerosol, notes: sys.notes, build() {
+    const byK = {}; const nodes = sys.nodes.map((nd) => (byK[nd.k] = mk(nd.type, nd.label, nd.x, nd.y, Object.assign({}, nd.params || {}, nd.model ? { model: nd.model } : {}))));
+    return { nodes, edges: sys.edges.map((e) => { const o = Object.assign({}, e); delete o.from; delete o.to; return ed(byK[e.from], byK[e.to], o); }) }; } }));
 
   // ------------------------------------------------------------ state
   const st = { graph: null, sel: null, image: null, imageName: "", source: "", templateKey: null, dirty: false };
@@ -232,7 +267,26 @@
   function fieldHtml(p, v, idp) {
     if (p.kind === "column") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="long" ${v === "long" ? "selected" : ""}>Long</option><option value="nano" ${v === "nano" ? "selected" : ""}>Nano</option></select></div>`;
     if (p.kind === "text") return `<div class="fld"><label for="${idp}">${p.label}</label><input type="text" id="${idp}" data-p="${p.key}" value="${esc(v)}"></div>`;
+    if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(v)}</select></div>`;
     return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"></div>`;
+  }
+  function wireModelButtons(n) {
+    const save = $("dgi-savemodel"), dl = $("dgi-dlmodel"), rm = $("dgi-rmmodel");
+    if (save) save.addEventListener("click", () => {
+      const name = (window.prompt("Name for this CPC model (for example, maker and model):", n.label) || "").trim(); if (!name) return;
+      const src = (window.prompt("Where do these values come from? Calibration certificate, paper or URL (optional):", "") || "").trim();
+      const m = { id: "my-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now().toString(36).slice(-4), type: "cpc", user: true, maker: "", model: name, status: "current",
+        fluid: "", d50_nm: +n.params.d50_nm, d0_nm: +n.params.d0_nm, tau_s: +n.params.tau_s, notes: "Saved from the STREAM diagram editor.", sources: src ? [{ t: src, u: /^https?:\/\//.test(src) ? src : "" }] : [] };
+      const list = userModels(); list.push(m);
+      if (!saveUserModels(list)) { window.alert("This browser would not save the model. Its values stay on this block."); return; }
+      n.params.model = m.id; changed(true);
+    });
+    if (dl) dl.addEventListener("click", () => {
+      const m = cpcModel(n.params.model); if (!m) return;
+      const text = "// Add to the CPC list in src/instruments.js (fill in maker, fluid and sources), then open a pull request.\n" + entryText(m) + "\n";
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = `stream-cpc-${m.id}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    if (rm) rm.addEventListener("click", () => { saveUserModels(userModels().filter((x) => x.id !== n.params.model)); n.params.model = ""; changed(true); });
   }
   function inspect() {
     const box = $("dg-inspector"), g = st.graph;
@@ -245,6 +299,7 @@
         <div class="fld"><label for="dgi-label">Label</label><input type="text" id="dgi-label" value="${esc(n.label)}"></div>
         <div class="fld"><label for="dgi-type">Type</label><select id="dgi-type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${t.label}</option>`).join("")}</select></div>
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
+        ${n.type === "cpc" ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
@@ -253,8 +308,11 @@
         const p = T.params.find((x) => x.key === inp.dataset.p);
         n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : parseFloat(inp.value)) : inp.value;
         if (p.key === "column") n.params.loss_m = inp.value === "nano" ? 3.6 : 13;
-        changed(p.key === "column");
+        if (p.key === "model") { const m = cpcModel(inp.value); if (m) { const v = cpcValues(m); Object.assign(n.params, { d50_nm: v.d50_nm, d0_nm: v.d0_nm, tau_s: v.tau_s }); if (n.label === T.label || /^CPC\b/.test(n.label)) n.label = "CPC " + m.model; } }
+        else if (n.type === "cpc" && n.params.model && ["d50_nm", "d0_nm", "tau_s"].includes(p.key)) { n.params.model = ""; const sel = $("dgi-p-model"); if (sel) sel.value = ""; $("dgi-modelinfo").innerHTML = modelInfo(n); wireModelButtons(n); changed(false); return; }
+        changed(p.key === "column" || p.key === "model");
       }));
+      if (n.type === "cpc") wireModelButtons(n);
       if ($("dgi-link")) $("dgi-link").addEventListener("click", () => connect(n.id, $("dgi-to").value));
       $("dgi-del").addEventListener("click", () => { g.nodes = g.nodes.filter((x) => x.id !== n.id); g.edges = g.edges.filter((e) => e.from !== n.id && e.to !== n.id); st.sel = null; changed(true); });
     } else {
@@ -297,6 +355,7 @@
     $("col").value = v.dma.column === "nano" ? "nano" : "long";
     setv("qsh", v.dma.sheath_lpm); setv("qa", v.dma.aerosol_lpm); setv("V1", v.dma.v_start); setv("V2", v.dma.v_end); setv("tscan", v.dma.scan_s); setv("tbin", v.dma.bin_s); setv("leff", v.dma.loss_m);
     setv("c50", v.cpc.d50_nm); setv("c0", v.cpc.d0_nm); setv("tau", v.cpc.tau_s);
+    if ($("cpcModel")) $("cpcModel").value = v.cpc.model && [...$("cpcModel").options].some((o) => o.value === v.cpc.model) ? v.cpc.model : "";
     if (v.tpl != null) setv("tpl", v.tpl);
     setv("rhsrc", v.rhSrc);
     $("dryOn").checked = !!v.dryer; if (v.dryer) { setv("dryRH", v.dryer.rh_out_pct); setv("dryL", v.dryer.length_m); setv("dryD", v.dryer.id_mm); }
@@ -329,6 +388,7 @@
     const t = TEMPLATES.find((x) => x.key === b.dataset.key); st.templateKey = t.key;
     window.streamTrack && window.streamTrack("template-" + t.key);
     loadGraph(t.build(), "Template · " + t.name, t.aerosol || [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]], true);
+    if (t.notes) { const m = $("dg-applymsg"); m.textContent = (m.textContent ? m.textContent + " " : "") + t.notes; }
   });
 
   // ------------------------------------------------------------ upload + read with Claude
@@ -384,7 +444,7 @@ Rules:
 - x and y are the approximate center of the component as fractions of the image width and height (0 to 1).
 - Connections point downstream, in the direction the aerosol flows.
 - Fill a number only when it is written on the diagram; otherwise use null. Convert units (inches to mm, cm to m, cc/min to L/min).
-- params may include, when written: for source "rh_pct"; for impactor or cyclone "d50_nm"; for dryer "rh_out_pct", "length_m"; for dma "sheath_lpm", "aerosol_lpm", "scan_s", "column" ("long" or "nano"); for cpc "d50_nm"; for aps "flow_lpm", "sample_s"; for diluter "factor"; for neutralizer "kind".
+- params may include, when written: for source "rh_pct"; for impactor or cyclone "d50_nm"; for dryer "rh_out_pct", "length_m"; for dma "sheath_lpm", "aerosol_lpm", "scan_s", "column" ("long" or "nano"); for cpc "d50_nm" and, if a make and model are written, "model" (for example "TSI 3776"); for aps "flow_lpm", "sample_s"; for diluter "factor"; for neutralizer "kind".
 - Do not invent components that are not drawn.`;
 
   $("dg-read").addEventListener("click", async () => {
@@ -420,7 +480,7 @@ Rules:
       n.x = isFinite(fx) ? 30 + NW / 2 + Math.min(Math.max(fx, 0), 1) * (VW - NW - 60) : 100 + i * 150;
       n.y = isFinite(fy) ? 20 + NH / 2 + Math.min(Math.max(fy, 0), 1) * (VH - NH - 40) : VH / 2;
       const prm = c.params && typeof c.params === "object" ? c.params : {};
-      (TYPES[type].params).forEach((p) => { const v = prm[p.key]; if (p.kind === "num" && isFinite(+v) && v !== null && v !== "") n.params[p.key] = +v; else if (p.kind !== "num" && typeof v === "string" && v) n.params[p.key] = p.kind === "column" ? (/nano/i.test(v) ? "nano" : "long") : v.slice(0, 40); });
+      (TYPES[type].params).forEach((p) => { const v = prm[p.key]; if (p.kind === "num" && isFinite(+v) && v !== null && v !== "") n.params[p.key] = +v; else if (p.kind === "model" && typeof v === "string" && v) { const m = matchModel(v); if (m) { const mv = cpcValues(m); Object.assign(n.params, { model: m.id, d50_nm: prm.d50_nm != null && isFinite(+prm.d50_nm) ? +prm.d50_nm : mv.d50_nm, d0_nm: mv.d0_nm, tau_s: mv.tau_s }); } } else if (p.kind !== "num" && typeof v === "string" && v) n.params[p.key] = p.kind === "column" ? (/nano/i.test(v) ? "nano" : "long") : v.slice(0, 40); });
       if (type === "dma" && !prm.column && /nano|3085/i.test(n.label)) { n.params.column = "nano"; n.params.loss_m = 3.6; }
       idmap.set(String(c.id), n); nodes.push(n);
     });

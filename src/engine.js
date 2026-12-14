@@ -321,11 +321,13 @@
       const n = A.length;
       // Weighted, smoothed NNLS. Weights start from the counts and are then recomputed from the
       // fitted counts (Pearson weighting), which avoids the low bias of weighting by noisy counts.
-      let wsrc = Array.from(counts), x = null, lam = null;
+      // Bins without data (NaN, e.g. a measured scan that does not cover them) get zero weight.
+      const has = Array.from(counts, (c) => Number.isFinite(c));
+      let wsrc = Array.from(counts, (c) => (Number.isFinite(c) ? c : 0)), x = null, lam = null;
       for (let pass = 0; pass < 3; pass++) {
-        const w = wsrc.map((c) => 1 / Math.sqrt(Math.max(c, 1)));
+        const w = wsrc.map((c, i) => (has[i] ? 1 / Math.sqrt(Math.max(c, 1)) : 0));
         const Aw = A.map((row, i) => row.map((v) => v * w[i]));
-        const yw = Array.from(counts, (c, i) => c * w[i]);
+        const yw = Array.from(counts, (c, i) => (has[i] ? c * w[i] : 0));
         if (lam == null) lam = 3e-2 * specNorm(Aw);
         const AtA = Array.from({ length: m }, () => new Float64Array(m)), Atb = new Float64Array(m);
         for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
@@ -339,6 +341,24 @@
         wsrc = matvec(A, x);
       }
       return { dj: Array.from(dj), x: Array.from(x), fit: wsrc };
+    };
+
+    // ---- measured scan data → counts per STREAM time bin ----
+    // m = { t: [s from scan start, centre of each record], y: [values], conc: true if y is a concentration
+    // in cm⁻³ (converted with the DMA aerosol flow and each record's duration), dt: optional record duration }.
+    // Records are spread over the bins they overlap. Bins no record covers come back as NaN.
+    S.binMeasured = (m) => {
+      const n = m.t.length, out = new Float64Array(nbins), cover = new Float64Array(nbins), qcc = p.qa * 1e6;
+      for (let i = 0; i < n; i++) {
+        const dt = m.dt || (n > 1 ? (i === 0 ? m.t[1] - m.t[0] : i === n - 1 ? m.t[n - 1] - m.t[n - 2] : 0.5 * (m.t[i + 1] - m.t[i - 1])) : p.t_bin);
+        if (!(dt > 0) || !Number.isFinite(m.y[i])) continue;
+        const a = m.t[i] - dt / 2, b = m.t[i] + dt / 2, c = m.conc ? m.y[i] * qcc * dt : m.y[i];
+        for (let k = Math.max(0, Math.floor(a / p.t_bin)); k < nbins && k * p.t_bin < b; k++) {
+          const ov = Math.min(b, (k + 1) * p.t_bin) - Math.max(a, k * p.t_bin);
+          if (ov > 0) { out[k] += c * ov / dt; cover[k] += ov; }
+        }
+      }
+      return Array.from(out, (v, k) => (cover[k] >= 0.5 * p.t_bin ? v * p.t_bin / cover[k] : NaN));
     };
 
     // ---- APS (time-of-flight aerodynamic sizing; Stokes-regime conversion) ----
@@ -608,7 +628,8 @@
     const mean = matvec(F, nTrue).map((v) => v / dil);
     const single = matvec(parts[0], nTrue).map((v) => v / dil);
     const rnd = mulberry32(job.seed || 1);
-    const counts = job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
+    // Measured scan data, when given, replace the simulated counts; the simulation is kept for comparison.
+    const counts = job.measured ? S.binMeasured(job.measured) : job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
     const scale = (inv) => { inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil); return inv; };
     const invA = scale(S.invert(counts, job.cfgA));
     const invB = scale(S.invert(counts, job.cfgB));
@@ -624,7 +645,7 @@
     }
     return {
       d: Array.from(S.d), nTrue, tBins, counts, mean, single,
-      invA, invB, aps,
+      invA, invB, aps, measured: job.measured ? { name: job.measured.name || "measured scan", bins: counts.filter(Number.isFinite).length } : null,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]],
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth), impCutGeo: (job.truth.impactor === "none") ? null : S.geometricCut(job.truth),
         gfInst: growthFactor(100e-9, S.p.kappa, S.p.rh_inst, S.g.T) },

@@ -440,6 +440,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       </div>
       <div class="stage">
         <div class="name"><b>CPC</b><span>with plumbing</span></div>
+        <div class="fld"><label for="cpcModel">Model</label><select id="cpcModel"><option value="">Custom values</option></select></div>
         <div class="fld"><label for="tpl">Plumbing delay <small>s</small></label><input id="tpl" type="number" value="1" step="0.1" min="0"></div>
         <div class="fld"><label for="tau">Mixing time τ <small>s</small></label><input id="tau" type="number" value="0.6" step="0.1" min="0.05"></div>
         <div class="fld"><label for="c50">d50 <small>nm</small></label><input id="c50" type="number" value="7" step="0.5" min="1.5"></div>
@@ -468,15 +469,27 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-res">Results</h2>
       <span class="eyebrow" id="info"></span>
     </div>
+    <div class="card" id="meas-card">
+      <div><h3>Your measured data</h3><p class="delta">Load a measured DMA–CPC scan to invert it with assumptions A and B, and compare it with what this setup should record. Load a reference size distribution from another instrument to check the inversions against it. Files stay in your browser.</p></div>
+      <div class="runbar">
+        <label class="small filebtn">Load measured scan<input type="file" id="measFile" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+        <button type="button" class="small" id="measRm" hidden>Remove scan</button>
+        <label class="small filebtn">Load reference distribution<input type="file" id="refFile" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+        <button type="button" class="small" id="refRm" hidden>Remove reference</button>
+        <button type="button" class="small" id="measEx">Download an example scan file</button>
+      </div>
+      <p class="formmsg" id="measMsg" role="status"></p>
+      <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the Setup values (voltages, scan time, flows, CPC model) to match the run. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
+    </div>
     <div class="results">
       <div class="card">
-        <div><h3>Size distribution</h3><p class="delta">Input aerosol and the two inversions of the same simulated counts</p></div>
+        <div><h3>Size distribution</h3><p class="delta" id="c1sub">Input aerosol and the two inversions of the same simulated counts</p></div>
         <div class="legend" id="lg1"></div>
         <label class="chk"><input type="checkbox" id="logy"> Log scale (always on when an APS is in the setup)</label>
         <div class="chart" id="c1"></div>
       </div>
       <div class="card">
-        <div><h3>Raw CPC counts during the scan</h3><p class="delta">Counts per bin; shaded part comes from multiply charged particles</p></div>
+        <div><h3>Raw CPC counts during the scan</h3><p class="delta" id="c2sub">Counts per bin; shaded part comes from multiply charged particles</p></div>
         <div class="legend" id="lg2"></div>
         <div class="chart" id="c2"></div>
       </div>
@@ -643,6 +656,199 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <span class="privacy">This site counts visits and feature use with GoatCounter, which uses no cookies and collects no personal information. Feedback you choose to send, including your name, goes only to the STREAM team at Clarkson University.</span></footer>
 </div>
 
+<script>// STREAM instrument catalog.
+//
+// Every commercial instrument model STREAM knows about is one entry in this file. To add a model,
+// copy an entry, change the values, give your source, and open a pull request. Nothing else in the
+// code needs to change: the diagram editor and the Setup values panel list every entry automatically.
+// You can also save a model from inside the app ("Save as my model") and download its entry.
+//
+// Entry fields (CPC):
+//   id        unique, lowercase, e.g. "tsi-3750"
+//   maker     manufacturer as sold today (former maker in notes)
+//   model     model name or number
+//   status    "current" or "discontinued"
+//   fluid     working fluid
+//   d50_nm    50% counting-efficiency diameter, as specified
+//   d90_nm    90% diameter, if the maker gives one (used to set d0)
+//   d0_nm     size below which nothing is counted, if known; otherwise derived (see below)
+//   flow_lpm  aerosol (counting) flow through the optics
+//   inlet_lpm inlet flow options, if different
+//   resp      response time as specified: { kind: "T95" | "T90" | "T10-90" | "T63", s: seconds }
+//   tau_s     mixing time constant, if known directly; otherwise derived from resp
+//   max_conc  single-count upper limit, particles/cm³
+//   notes     anything a user should know
+//   assumed   list of fields that are STREAM estimates, not manufacturer values
+//   sources   [{ t: title, u: url }]
+//
+// STREAM's CPC model: efficiency = 1 − exp(−ln2·(d − d0)/(d50 − d0)) and a first-order mixing
+// response with time constant τ.
+//   d0 from d90: d0 = (3.32·d50 − d90)/2.32 (from the same curve). Without d90: d0 = 0.45·d50.
+//   τ from response time: T95 = 3.0τ, T90 = 2.3τ, T10-90 = 2.2τ, T63 = τ. Specified response times
+//   include some transport delay, so τ from T95 is an upper bound on the mixing time.
+(function (root) {
+  "use strict";
+  const TSI_CAT = { t: "TSI Particle Instruments catalog (CPC comparison chart)", u: "https://tsi.com/getmedia/46813296-bb91-4fe6-b44e-bce3df9b8a43/5867291247_Particle-Catalog_1931001_RevS_Web.pdf?ext=.pdf" };
+  const TSI_3750_10 = { t: "TSI CPC 3750-10 specification sheet", u: "https://tsi.com/getmedia/045b017d-2d53-4f7b-9f5c-847c7a89c7c1/6392117417_2024_PI_3750-10_US_5003155_RevA_Web?ext=.pdf" };
+  const TSI_3750_CEN = { t: "TSI CPC 3750-10 / 3750-CEN10 specification sheet", u: "https://tsi.com/getmedia/5b77bd57-347b-4755-a478-736d8fdafb45/3750-10_3750-CEN10_A4_5002774_RevE_web.pdf?ext=.pdf" };
+  const TSI_3772 = { t: "TSI 3772/3771 CPC manual, ch. 5", u: "https://downloads.psl.noaa.gov/psd3/cruises/CAPRICORN_2016/Investigator/CAPRICORN/CAPRICORN_Aerosols/Manuals/3772-3771-part_2.pdf" };
+  const TSI_3010 = { t: "TSI 3010 product information (with comparison chart)", u: "https://bodc.ac.uk/data/documents/nodb/pdf/tsi3010_cpc.pdf" };
+  const GRIMM = { t: "GRIMM 5410–5421 CPC line (Durag)", u: "https://yodify.com/Products/RKonlZ/GRIMM-Model-5410-5421-Condensation-Counter" };
+  const KANG = { t: "Kangasluoma et al. (2017), AMT 10, 2271", u: "https://amt.copernicus.org/articles/10/2271/2017/amt-10-2271-2017.pdf" };
+
+  const CPC = [
+    // ---------------- TSI, butanol / alcohol, current
+    { id: "tsi-3750", maker: "TSI", model: "3750", status: "current", fluid: "n-butanol", d50_nm: 7, flow_lpm: 1.0, resp: { kind: "T95", s: 2 }, max_conc: 1e5,
+      notes: "Standard 4th-generation butanol CPC; SMPS detector. Response time from the 3750-10 sheet (same platform).", sources: [TSI_CAT, TSI_3750_10] },
+    { id: "tsi-3750-10", maker: "TSI", model: "3750-10", status: "current", fluid: "n-butanol", d50_nm: 10, d90_nm: 20, flow_lpm: 1.0, resp: { kind: "T95", s: 2 }, max_conc: 1e5,
+      notes: "D90 is specified as below 20 nm; 20 nm is used, so d0 is a lower bound.", sources: [TSI_3750_10, TSI_3750_CEN] },
+    { id: "tsi-3750-cen10", maker: "TSI", model: "3750-CEN10", status: "current", fluid: "n-butanol", d50_nm: 10, d90_nm: 20, flow_lpm: 1.0, resp: { kind: "T95", s: 2 }, max_conc: 1e5,
+      notes: "EN 16976 calibration with silver particles.", sources: [TSI_3750_CEN] },
+    { id: "tsi-3752", maker: "TSI", model: "3752", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 3 }, max_conc: 1e5,
+      notes: "Photometric mode to 1e7 cm⁻³. T95 < 3 s at high inlet flow, < 4 s at low flow.", sources: [TSI_CAT, { t: "TSI 3752 specification sheet", u: "https://TSI.com/getmedia/168d681a-435e-404c-9fcb-5dfa0047d541/3752_US_5002013_RevB_Web?ext=.pdf" }] },
+    { id: "tsi-3756", maker: "TSI", model: "3756", status: "current", fluid: "n-butanol", d50_nm: 2.5, flow_lpm: 0.05, inlet_lpm: [0.3, 1.5], tau_s: 0.27, max_conc: 3e5, assumed: ["tau_s"],
+      notes: "Successor to the 3776. Response time not found; τ taken from the 3776 high-flow T95.", sources: [TSI_CAT] },
+    { id: "tsi-3757-50", maker: "TSI", model: "3757 Nano Enhancer + 3750", status: "current", fluid: "DEG + n-butanol", d50_nm: 1.4, flow_lpm: 1.0, tau_s: 0.7, max_conc: 3e5, assumed: ["tau_s"],
+      notes: "D50 1.4 nm mobility (1.1 nm geometric), NaCl. Response time not found; τ assumed equal to the 3750.", sources: [TSI_CAT, KANG] },
+    { id: "tsi-3790a", maker: "TSI", model: "3790A EECPC", status: "current", fluid: "n-butanol", d50_nm: 23, d90_nm: 41, flow_lpm: 1.0, resp: { kind: "T95", s: 5 }, max_conc: 1e4,
+      notes: "Engine-exhaust CPC, PMP / ISO 27891 at 23 nm. External vacuum.", sources: [{ t: "TSI 3790A / 3790A-10 specification sheet", u: "https://tsi.com/getmedia/b47c8afa-2dbe-4174-8783-aa167723d012/6853507888_2024_PI_3790A-and-3790A-10-EECPCs_US-5001112_RevK_Web.pdf?ext=.pdf" }] },
+    { id: "tsi-3790a-10", maker: "TSI", model: "3790A-10 EECPC", status: "current", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 5 }, max_conc: 1e4,
+      notes: "10 nm version of the 3790A. Response time assumed equal to the 3790A.", assumed: ["tau_s"], sources: [TSI_CAT] },
+    { id: "tsi-3007", maker: "TSI", model: "3007 handheld", status: "current", fluid: "isopropanol", d50_nm: 10, flow_lpm: 0.1, resp: { kind: "T95", s: 9 }, max_conc: 1e5,
+      notes: "Battery handheld. Accuracy ±20%.", sources: [TSI_CAT, { t: "TSI 3007 datasheet", u: "https://www.atecorp.com/getmedia/0d6ac6cb-86db-468d-8bd7-25e16d661031/TSI-3007-datasheet.pdf?ext=.pdf" }] },
+    { id: "tsi-8525", maker: "TSI", model: "8525 P-Trak", status: "current", fluid: "isopropanol", d50_nm: 20, flow_lpm: 0.1, tau_s: 3, max_conc: 5e5, assumed: ["d50_nm", "tau_s"],
+      notes: "Specified size range 0.02–1 µm; 20 nm used as d50. Response time not found; τ assumed equal to the 3007.", sources: [{ t: "TSI P-Trak 8525 datasheet", u: "https://www.transcat.ca/media/pdf/tsiincorporated-ptrak-8525-datasheet.pdf" }] },
+    // ---------------- TSI, water, current
+    { id: "tsi-3789", maker: "TSI", model: "3789 (2.2 nm setting)", status: "current", fluid: "water", d50_nm: 2.2, flow_lpm: 0.3, inlet_lpm: [0.6, 1.5, 2.5], resp: { kind: "T10-90", s: 0.6 }, max_conc: 2e5,
+      notes: "User-adjustable D50 through growth-section temperatures.", sources: [TSI_CAT, { t: "TSI 3789 WCPC specification sheet", u: "https://olil.lv/wp-content/uploads/2024/07/5677187537_3789-WCPC_A4-5002240_RevC_Web.pdf" }] },
+    { id: "tsi-3789-7", maker: "TSI", model: "3789 (7 nm setting)", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.3, inlet_lpm: [0.6, 1.5, 2.5], resp: { kind: "T10-90", s: 0.6 }, max_conc: 2e5,
+      notes: "Same instrument at the 7 nm temperature setting.", sources: [TSI_CAT, { t: "TSI 3789 WCPC specification sheet", u: "https://olil.lv/wp-content/uploads/2024/07/5677187537_3789-WCPC_A4-5002240_RevC_Web.pdf" }] },
+    { id: "tsi-3783", maker: "TSI", model: "3783 EPC", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.12, tau_s: 0.5, max_conc: 1e6, assumed: ["tau_s"],
+      notes: "Environmental particle counter for high-concentration sites. Response time not found; τ assumed.", sources: [TSI_CAT, { t: "TSI 3783 brochure", u: "https://apellaser.ro/wp-content/uploads/2023/12/Brochure-Environmental-Particle-Counter-3783.pdf" }] },
+    { id: "tsi-3001", maker: "TSI", model: "3001/3002 OmniCount", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 0.1, tau_s: 1, max_conc: 2e5, assumed: ["d50_nm", "tau_s"],
+      notes: "D50 specified as below 10 nm; 10 nm used. Accuracy ±20%. Response time not found.", sources: [{ t: "TSI OmniCount specification sheet", u: "https://tsi.com/getmedia/ecf1243b-6094-40c4-b6b3-6ea4485cd2ef/PI_2025_OmniCount-Spec-Sheet_US_5003268_RevD_web.pdf" }] },
+    { id: "tsi-9001", maker: "TSI", model: "AeroTrak 9001 cleanroom", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 2.83, tau_s: 0.5, assumed: ["tau_s"],
+      notes: "Laminar-flow water CPC at 0.1 CFM. Response time given only as fast; τ assumed.", sources: [{ t: "TSI AeroTrak 9001 specification sheet", u: "https://tsi.com/getmedia/661771d4-946d-4725-814c-b7cd7f37d853/AeroTrak-CPC-9001_US_5001667_RevF_Web" }] },
+    // ---------------- TSI, discontinued (still common in labs and archived data)
+    { id: "tsi-3010", maker: "TSI", model: "3010", status: "discontinued", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 5 }, max_conc: 1e4,
+      notes: "Counting efficiency depends strongly on the saturator–condenser temperature difference (Mertes et al., 1995).", sources: [TSI_3010] },
+    { id: "tsi-3022a", maker: "TSI", model: "3022A", status: "discontinued", fluid: "n-butanol", d50_nm: 7, flow_lpm: 0.3, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 13 }, max_conc: 1e7,
+      notes: "T95 < 13 s at high inlet flow, < 20 s at low flow. Photometric above 1e4 cm⁻³.", sources: [{ t: "TSI 3022A product information", u: "https://epic2-clone.awi.de/id/eprint/27246/1/TSI1999a.pdf" }] },
+    { id: "tsi-3025a", maker: "TSI", model: "3025A UCPC", status: "discontinued", fluid: "n-butanol", d50_nm: 3, flow_lpm: 0.03, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 1 }, max_conc: 1e5,
+      notes: "T95 1 s in high-flow mode, < 5 s in low-flow mode.", sources: [{ t: "TSI 3025A product information", u: "https://www.bodc.ac.uk/data/documents/nodb/pdf/tsi3025a_cpc.pdf" }] },
+    { id: "tsi-3771", maker: "TSI", model: "3771", status: "discontinued", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 3 }, max_conc: 1e4, sources: [TSI_3772] },
+    { id: "tsi-3772", maker: "TSI", model: "3772", status: "discontinued", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T95", s: 3 }, max_conc: 1e4, sources: [TSI_3772] },
+    { id: "tsi-3775", maker: "TSI", model: "3775", status: "discontinued", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, inlet_lpm: [0.3, 1.5], tau_s: 1, max_conc: 1e7, assumed: ["tau_s"],
+      notes: "Photometric above 5e4 cm⁻³. Response time not found; τ assumed equal to the 3772.", sources: [{ t: "TSI particle technology catalog (3776, 3775, 3772)", u: "https://www.acomee.com.mx/catalogos/catalogost/TSI-INSTRUMENTS PARTICLE TECHNOLOGY.pdf" }] },
+    { id: "tsi-3776", maker: "TSI", model: "3776 UCPC", status: "discontinued", fluid: "n-butanol", d50_nm: 2.5, flow_lpm: 0.05, inlet_lpm: [0.3, 1.5], resp: { kind: "T95", s: 0.8 }, max_conc: 3e5,
+      notes: "T95 < 0.8 s in high-flow mode, < 5 s in low-flow mode. Efficiency curve: Shi et al. (2005).", sources: [{ t: "TSI 3776 specification sheet", u: "https://downloads.psl.noaa.gov/psd3/arctic/tiksi/aerosol/cpc/0_docs/ultrafine_CPC_3776.pdf" }] },
+    { id: "tsi-3781", maker: "TSI", model: "3781 WCPC", status: "discontinued", fluid: "water", d50_nm: 6, flow_lpm: 0.6, resp: { kind: "T95", s: 2 }, max_conc: 5e5, assumed: ["flow_lpm"],
+      sources: [{ t: "TSI 3781 product page", u: "https://tsi.com/discontinued-products/water-based-condensation-particle-counter-3781" }] },
+    { id: "tsi-3782", maker: "TSI", model: "3782 WCPC (10 nm)", status: "discontinued", fluid: "water", d50_nm: 10.8, flow_lpm: 0.6, tau_s: 1, assumed: ["flow_lpm", "tau_s"],
+      notes: "Measured D50 10.8 nm for sucrose at the 10 nm setting, 19.8 nm at the 20 nm setting.", sources: [{ t: "Water-based CPCs for environmental monitoring of ultrafine particles (EPA HERO 5760059)", u: "https://hero.epa.gov/hero/index.cfm/reference/details/reference_id/5760059" }] },
+    { id: "tsi-3785", maker: "TSI", model: "3785 WCPC", status: "discontinued", fluid: "water", d50_nm: 5, flow_lpm: 1.0, tau_s: 0.5, assumed: ["flow_lpm", "tau_s"],
+      notes: "Discontinued 2010; replaced by the 3787 and 3788.", sources: [{ t: "TSI 3785 product page", u: "https://tsi.com/discontinued-products/water-based-condensation-particle-counter-3785" }] },
+    { id: "tsi-3786", maker: "TSI", model: "3786 UWCPC", status: "discontinued", fluid: "water", d50_nm: 2.5, flow_lpm: 0.3, tau_s: 0.3, assumed: ["d50_nm", "flow_lpm", "tau_s"],
+      notes: "Ultrafine water CPC (Iida et al., 2008). Check your calibration certificate.", sources: [KANG] },
+    { id: "tsi-3787", maker: "TSI", model: "3787 WCPC", status: "discontinued", fluid: "water", d50_nm: 5, flow_lpm: 0.6, resp: { kind: "T10-90", s: 0.3 }, assumed: ["d50_nm", "flow_lpm"],
+      notes: "General-purpose water CPC. D50 and flow not confirmed from a primary source.", sources: [{ t: "TSI 3787 product page", u: "https://tsi.com/discontinued-products/general-purpose-water-based-condensation-particle-counter-(cpc)-3787" }] },
+    { id: "tsi-3788", maker: "TSI", model: "3788 N-WCPC", status: "discontinued", fluid: "water", d50_nm: 2.5, flow_lpm: 0.3, resp: { kind: "T10-90", s: 0.1 }, max_conc: 4e5, assumed: ["flow_lpm"],
+      notes: "Rise time < 100 ms.", sources: [{ t: "TSI 3788 product page", u: "https://tsi.com/discontinued-products/nano-water-based-condensation-particle-counter-(cpc)-3788" }] },
+    // ---------------- GRIMM / Durag
+    { id: "grimm-5410", maker: "GRIMM (Durag)", model: "5410", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.6, resp: { kind: "T10-90", s: 3 }, max_conc: 1e5,
+      notes: "Also sold with 1.0 L/min flow. D50 for tungsten oxide. Photometric to 1e7 cm⁻³.", sources: [{ t: "GRIMM 5410 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/application-precise-detection-instruments-for-automotive-industry-automobile-ground-transport" }, GRIMM] },
+    { id: "grimm-5412", maker: "GRIMM (Durag)", model: "5412", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.6, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5, assumed: ["flow_lpm"],
+      notes: "Compact model with integrated pump.", sources: [GRIMM] },
+    { id: "grimm-5420", maker: "GRIMM (Durag)", model: "5420 rack", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5, assumed: ["flow_lpm"],
+      sources: [{ t: "GRIMM 5420 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/19-rack-based-condensation-particle-counter-699885" }] },
+    { id: "grimm-5421", maker: "GRIMM (Durag)", model: "5421", status: "current", fluid: "n-butanol", d50_nm: 4, flow_lpm: 0.3, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5,
+      sources: [{ t: "GRIMM 5421 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/upgradeable-19-699877" }] },
+    { id: "grimm-5421-cen", maker: "GRIMM (Durag)", model: "5421-TR-CEN", status: "current", fluid: "n-butanol", d50_nm: 10, flow_lpm: 0.3, resp: { kind: "T10-90", s: 3 }, max_conc: 1.5e5, assumed: ["flow_lpm"],
+      notes: "EN 16976 version.", sources: [{ t: "GRIMM CPC 5421 / 5421-TR-CEN", u: "https://www.directindustry.com/prod/durag-group/product-9067-2698730.html" }] },
+    // ---------------- Airmodus / Envea
+    { id: "airmodus-a20", maker: "Airmodus (Envea)", model: "A20 bCPC", status: "current", fluid: "n-butanol", d50_nm: 10, flow_lpm: 1.0, tau_s: 0.4, max_conc: 5e5, assumed: ["flow_lpm", "tau_s"],
+      notes: "Cut-off configurable 3–23 nm; set d50 from your certificate.", sources: [{ t: "Airmodus A20 (DirectIndustry)", u: "https://www.directindustry.com/prod/envea/product-23554-2859525.html" }] },
+    { id: "airmodus-a20-uf", maker: "Airmodus (Envea)", model: "A20-UF", status: "current", fluid: "n-butanol", d50_nm: 3, flow_lpm: 1.0, resp: { kind: "T95", s: 1.15 }, assumed: ["flow_lpm"],
+      sources: [{ t: "Airmodus A20-UF bCPC", u: "https://www.directindustry.com/prod/envea/product-23554-2859560.html" }] },
+    { id: "airmodus-a20-cen", maker: "Airmodus (Envea)", model: "A20-CEN", status: "current", fluid: "n-butanol or propylene glycol", d50_nm: 10, flow_lpm: 1.05, tau_s: 0.4, assumed: ["tau_s"],
+      notes: "Flow from the PG version.", sources: [{ t: "Airmodus A20 variants", u: "https://www.directindustry.com/prod/envea/product-23554-2859526.html" }, { t: "A20-CEN pgCPC", u: "https://www.directindustry.com/prod/envea/product-23554-2859531.html" }] },
+    { id: "airmodus-a20-hf", maker: "Airmodus (Envea)", model: "A20-HF", status: "current", fluid: "n-butanol or propylene glycol", d50_nm: 7, flow_lpm: 2.3, tau_s: 0.4, assumed: ["tau_s"],
+      notes: "High-flow version for cleanrooms and eddy covariance; 4–10 nm cut-offs on request.", sources: [{ t: "Airmodus A20-HF", u: "https://www.directindustry.com/prod/envea/product-23554-2859535.html" }] },
+    // ---------------- Brechtel
+    { id: "brechtel-1720", maker: "Brechtel", model: "1720 MCPC", status: "current", fluid: "n-butanol", d50_nm: 7, resp: { kind: "T63", s: 0.18 }, assumed: ["d50_nm"],
+      notes: "Mixing CPC; detector in the Brechtel SEMS. Flow not found. D50 from the related aMCPC.", sources: [{ t: "Brechtel 1720 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/mixing-condensation-particle-counter-mcpc-589442" }] },
+    { id: "brechtel-9403", maker: "Brechtel", model: "9403 aMCPC", status: "current", fluid: "n-butanol", d50_nm: 7, resp: { kind: "T63", s: 0.18 },
+      notes: "Advanced mixing CPC (ARM). The 180 ms response is used as τ.", sources: [{ t: "ARM aMCPC instrument handbook", u: "https://www.arm.gov/publications/tech_reports/handbooks/doe-sc-arm-tr-257.pdf" }] },
+    // ---------------- Cambustion
+    { id: "cambustion-5210", maker: "Cambustion", model: "5210", status: "current", fluid: "not stated", d50_nm: 5, resp: { kind: "T63", s: 0.02 }, max_conc: 1e5,
+      notes: "Wickless mixing design; T10-90 about 40 ms.", sources: [{ t: "Cambustion CPC brochure", u: "https://cambustion.com/files/1739368578-cambustion-cpc-brochure.pdf" }] },
+    // ---------------- Aerosol Dynamics / Aerosol Devices
+    { id: "adi-magic-250", maker: "Aerosol Dynamics", model: "MAGIC 250", status: "current", fluid: "water", d50_nm: 5, flow_lpm: 0.3, tau_s: 0.3, assumed: ["d50_nm", "flow_lpm", "tau_s"],
+      notes: "Lower threshold given as below 6 nm. Portable, motion-tolerant.", sources: [{ t: "MAGIC 250 (Environmental XPRT)", u: "https://www.environmental-expert.com/products/water-based-condensation-particle-counter-1037954" }] },
+    { id: "adi-magic-210lp", maker: "Aerosol Dynamics", model: "MAGIC 210-LP", status: "discontinued", fluid: "water", d50_nm: 5, flow_lpm: 0.3, tau_s: 0.3, assumed: ["d50_nm", "flow_lpm", "tau_s"],
+      notes: "Low-pressure version for aircraft; replaced by the MAGIC 250-LP. Pressure-dependent efficiency: Weber et al. (2023).", sources: [{ t: "Weber et al. (2023), AMT 16, 3505", u: "https://amt.copernicus.org/articles/16/3505/2023/" }] },
+    // ---------------- Palas
+    { id: "palas-envi-cpc-100", maker: "Palas", model: "ENVI-CPC 100", status: "current", fluid: "n-butanol", d50_nm: 7, flow_lpm: 0.9, tau_s: 1, max_conc: 7e4, assumed: ["tau_s"],
+      notes: "Nafion dryer at the inlet.", sources: [{ t: "Palas ENVI-CPC 100 datasheet", u: "https://hrdina-kubo.flox.cz/files/produkty/mereni-aerosolu/envicpc100-en-datasheet.pdf" }] },
+    { id: "palas-uf-cpc-50", maker: "Palas", model: "UF-CPC 50", status: "current", fluid: "various", d50_nm: 7, resp: { kind: "T90", s: 2.8 }, assumed: ["d50_nm"],
+      notes: "Universal-fluid CPC; d50 depends on fluid and saturator temperature (about 3 nm reported for the UF-CPC 100). Set d50 from your certificate.", sources: [{ t: "Palas UF-CPC 50", u: "https://hrdina-kubo.flox.cz/en/p/441/uf-cpc-50" }] },
+    // ---------------- Kanomax
+    { id: "kanomax-3650", maker: "Kanomax", model: "3650 Fast CPC", status: "current", fluid: "alcohol", d50_nm: 1.9, tau_s: 0.3, assumed: ["d50_nm", "tau_s"],
+      notes: "Minimum detectable size 1.9 nm is quoted; whether that is d50 is not stated. Response time not found.", sources: [{ t: "Kanomax Fast CPC 3650 (IPROS)", u: "https://mono.ipros.com/product/detail/2000433976/" }] },
+    // ---------------- other
+    { id: "hct-wcpc-cleanroom", maker: "HCT", model: "water CPC, 2.83 L/min", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 2.83, resp: { kind: "T95", s: 0.8 },
+      notes: "Cleanroom water CPC.", sources: [{ t: "HCT 2014 product catalog", u: "https://www.scribd.com/document/351339999/2014-Product-Catalog-Rev5" }] },
+    { id: "teledyne-651", maker: "Teledyne API", model: "651", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.6, inlet_lpm: [0.6, 3.0], resp: { kind: "T95", s: 3 }, assumed: ["d50_nm"],
+      notes: "T95 < 3 s at 3 L/min, < 5 s at 0.6 L/min. D50 not found.", sources: [{ t: "Teledyne API 651 (ATEC)", u: "https://www.atecorp.com/products/teledyne-api/651" }] },
+    { id: "avl-ufpm", maker: "AVL", model: "Ultrafine Particle Monitor", status: "current", fluid: "not stated", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T90", s: 1 }, max_conc: 1e5, assumed: ["d50_nm"],
+      notes: "Ambient UFP monitor. D50 not found.", sources: [{ t: "AVL UFP monitor", u: "https://www.avl.com/en/testing-solutions/all-testing-products-and-software/emission-analysis-and-measurement/avl-ultrafine-particle-monitor" }] },
+  ];
+
+  // ------------------------------------------------------------ systems (templates built from data)
+  // A system is a whole instrument made of blocks. Node fields: k (local key), type, label, x, y,
+  // params, model (catalog id). Edge fields: from, to, plus tube values. Add one here and it appears
+  // as a template card.
+  const SYSTEMS = [
+    { key: "wps", name: "MSP WPS 1000XP", maker: "MSP (now TSI)",
+      desc: "Wide-range particle spectrometer: 1.0 L/min inlet split into a DMA–CPC (0.3 L/min, 10–500 nm) and a laser particle spectrometer (0.7 L/min, 0.35–10 µm).",
+      aerosol: [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [10, 2e-6, 1.8]],
+      notes: "The WPS steps the DMA voltage (about 3 s per channel, about 5 min for a full scan). STREAM scans continuously, so a slow up-scan stands in for the steps. The DMA geometry is not published; a long column is assumed. The internal CPC's d50 is not published; 10 nm is assumed from the stated lower size limit. The LPS is shown but not simulated yet.",
+      sources: [{ t: "Liu et al. (2010), A wide-range particle spectrometer for aerosol measurement from 0.010 µm to 10 µm, AAQR 10, 125–139", u: "https://aaqr.org/articles/aaqr-09-10-oa-0062.pdf" }],
+      nodes: [
+        { k: "s", type: "source", label: "Aerosol source", x: 90, y: 210 },
+        { k: "sp", type: "splitter", label: "WPS inlet split", x: 260, y: 210 },
+        { k: "n", type: "neutralizer", label: "WPS neutralizer", x: 450, y: 130 },
+        { k: "d", type: "dma", label: "WPS DMA", x: 640, y: 130, params: { column: "long", sheath_lpm: 3, aerosol_lpm: 0.3, v_start: 10, v_end: 9500, scan_s: 150, bin_s: 1, loss_m: 13 } },
+        { k: "c", type: "cpc", label: "WPS CPC", x: 840, y: 130, params: { d50_nm: 10, d0_nm: 4.5, tau_s: 1 } },
+        { k: "o", type: "opc", label: "WPS LPS", x: 450, y: 310, params: { flow_lpm: 0.7, dmin_um: 0.35, dmax_um: 10, channels: 24 } },
+      ],
+      edges: [
+        { from: "s", to: "sp", length_m: 1, id_mm: 6.35, flow_lpm: 1.0 },
+        { from: "sp", to: "n", length_m: 0.1, id_mm: 4.6 },
+        { from: "n", to: "d" },
+        { from: "d", to: "c", length_m: 0.2, id_mm: 4.6 },
+        { from: "sp", to: "o", length_m: 0.1, id_mm: 4.6, flow_lpm: 0.7 },
+      ] },
+  ];
+
+  const RESP = { "T95": 3.0, "T90": Math.LN10, "T10-90": Math.log(9), "T63": 1 };
+  // The values STREAM uses for a CPC entry, with where each came from.
+  function cpcParams(e) {
+    let d0, d0from;
+    if (e.d0_nm != null) { d0 = e.d0_nm; d0from = "given"; }
+    else if (e.d90_nm != null) { d0 = Math.max(0, (Math.log(10) / Math.LN2 * e.d50_nm - e.d90_nm) / (Math.log(10) / Math.LN2 - 1)); d0from = `from d90 = ${e.d90_nm} nm`; }
+    else { d0 = 0.45 * e.d50_nm; d0from = "assumed 0.45 × d50"; }
+    let tau, taufrom;
+    if (e.tau_s != null) { tau = e.tau_s; taufrom = (e.assumed || []).includes("tau_s") ? "assumed" : "given"; }
+    else if (e.resp && RESP[e.resp.kind]) { tau = e.resp.s / RESP[e.resp.kind]; taufrom = `from ${e.resp.kind} = ${e.resp.s} s`; }
+    else { tau = 0.6; taufrom = "default"; }
+    return { d50_nm: e.d50_nm, d0_nm: +d0.toFixed(2), tau_s: +tau.toFixed(3), d0from, taufrom };
+  }
+
+  const api = { cpc: CPC, systems: SYSTEMS, cpcParams };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM_CATALOG = api;
+})(typeof self !== "undefined" ? self : this);
+</script>
 <script type="text/plain" id="engine-src">// engine.js — STREAM physics engine (JavaScript port of stream.py, with selectable models).
 // Every component takes a model id; contributed models arrive as data (tables or parameters), never code.
 (function (root) {
@@ -966,11 +1172,13 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       const n = A.length;
       // Weighted, smoothed NNLS. Weights start from the counts and are then recomputed from the
       // fitted counts (Pearson weighting), which avoids the low bias of weighting by noisy counts.
-      let wsrc = Array.from(counts), x = null, lam = null;
+      // Bins without data (NaN, e.g. a measured scan that does not cover them) get zero weight.
+      const has = Array.from(counts, (c) => Number.isFinite(c));
+      let wsrc = Array.from(counts, (c) => (Number.isFinite(c) ? c : 0)), x = null, lam = null;
       for (let pass = 0; pass < 3; pass++) {
-        const w = wsrc.map((c) => 1 / Math.sqrt(Math.max(c, 1)));
+        const w = wsrc.map((c, i) => (has[i] ? 1 / Math.sqrt(Math.max(c, 1)) : 0));
         const Aw = A.map((row, i) => row.map((v) => v * w[i]));
-        const yw = Array.from(counts, (c, i) => c * w[i]);
+        const yw = Array.from(counts, (c, i) => (has[i] ? c * w[i] : 0));
         if (lam == null) lam = 3e-2 * specNorm(Aw);
         const AtA = Array.from({ length: m }, () => new Float64Array(m)), Atb = new Float64Array(m);
         for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
@@ -984,6 +1192,24 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         wsrc = matvec(A, x);
       }
       return { dj: Array.from(dj), x: Array.from(x), fit: wsrc };
+    };
+
+    // ---- measured scan data → counts per STREAM time bin ----
+    // m = { t: [s from scan start, centre of each record], y: [values], conc: true if y is a concentration
+    // in cm⁻³ (converted with the DMA aerosol flow and each record's duration), dt: optional record duration }.
+    // Records are spread over the bins they overlap. Bins no record covers come back as NaN.
+    S.binMeasured = (m) => {
+      const n = m.t.length, out = new Float64Array(nbins), cover = new Float64Array(nbins), qcc = p.qa * 1e6;
+      for (let i = 0; i < n; i++) {
+        const dt = m.dt || (n > 1 ? (i === 0 ? m.t[1] - m.t[0] : i === n - 1 ? m.t[n - 1] - m.t[n - 2] : 0.5 * (m.t[i + 1] - m.t[i - 1])) : p.t_bin);
+        if (!(dt > 0) || !Number.isFinite(m.y[i])) continue;
+        const a = m.t[i] - dt / 2, b = m.t[i] + dt / 2, c = m.conc ? m.y[i] * qcc * dt : m.y[i];
+        for (let k = Math.max(0, Math.floor(a / p.t_bin)); k < nbins && k * p.t_bin < b; k++) {
+          const ov = Math.min(b, (k + 1) * p.t_bin) - Math.max(a, k * p.t_bin);
+          if (ov > 0) { out[k] += c * ov / dt; cover[k] += ov; }
+        }
+      }
+      return Array.from(out, (v, k) => (cover[k] >= 0.5 * p.t_bin ? v * p.t_bin / cover[k] : NaN));
     };
 
     // ---- APS (time-of-flight aerodynamic sizing; Stokes-regime conversion) ----
@@ -1253,7 +1479,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     const mean = matvec(F, nTrue).map((v) => v / dil);
     const single = matvec(parts[0], nTrue).map((v) => v / dil);
     const rnd = mulberry32(job.seed || 1);
-    const counts = job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
+    // Measured scan data, when given, replace the simulated counts; the simulation is kept for comparison.
+    const counts = job.measured ? S.binMeasured(job.measured) : job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
     const scale = (inv) => { inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil); return inv; };
     const invA = scale(S.invert(counts, job.cfgA));
     const invB = scale(S.invert(counts, job.cfgB));
@@ -1269,7 +1496,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     }
     return {
       d: Array.from(S.d), nTrue, tBins, counts, mean, single,
-      invA, invB, aps,
+      invA, invB, aps, measured: job.measured ? { name: job.measured.name || "measured scan", bins: counts.filter(Number.isFinite).length } : null,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]],
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth), impCutGeo: (job.truth.impactor === "none") ? null : S.geometricCut(job.truth),
         gfInst: growthFactor(100e-9, S.p.kappa, S.p.rh_inst, S.g.T) },
@@ -1545,7 +1772,7 @@ window.STREAM_SITE = {
         if (k) custom[v] = k.kind === "charging" ? { k1: k.k1, k2: k.k2 } : { x: k.x, y: k.y };
       }
     }));
-    return { params: p, modes, aps, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1 };
+    return { params: p, modes, aps, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
   }
 
   let timer = null, lastRun = null;
@@ -1655,12 +1882,16 @@ window.STREAM_SITE = {
     const [lo, hi] = r.info.dRange.map((v) => v * 1e9);
     const xmax = aps ? 20000 : 2000;
     const logy = !!aps || $("logy").checked;
-    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : [])) * (logy ? 2 : 1.08) || 1;
+    const meas = !!r.measured, ref = state.reference;
+    $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol entered in the Setup values for comparison" : "Input aerosol and the two inversions of the same simulated counts";
+    $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
+    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : []), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
     const rhInst = job.params.rh_inst != null ? job.params.rh_inst : job.params.rh_src;
     $("impInfo").textContent = r.info.impCut ? `Truth cut: ${Math.round(r.info.impCut * 1e9)} nm aerodynamic = ${Math.round(r.info.impCutGeo * 1e9)} nm dry particle size at this density, shape and RH.` : "No impactor in the Truth model.";
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
-    const lg = [{ name: "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: "SMPS, inversion B", color: "var(--s-b)" }];
+    const lg = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
     if (aps) lg.push({ name: "APS, A (dots)", color: "var(--s-a)", cls: "dash" }, { name: "APS, B (dots)", color: "var(--s-b)" });
     legend($("lg1"), lg);
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
@@ -1669,6 +1900,7 @@ window.STREAM_SITE = {
       { name: "SMPS A", x: A.x, y: A.y, color: "var(--s-a)", dash: true, at: (v) => interpLog(A.x, A.y, v) },
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
+    if (ref) series.push({ name: "Reference", x: ref.x, y: ref.y, color: "var(--s-mc)", width: 1.5, markers: ref.x.length <= 60, at: (v) => interpLog(ref.x, ref.y, v) });
     if (aps) series.push(
       { name: "APS A", x: aps.A.x, y: aps.A.y, color: "var(--s-a)", dash: true, width: 1.25, markers: true, at: (v) => interpLog(aps.A.x, aps.A.y, v) },
       { name: "APS B", x: aps.B.x, y: aps.B.y, color: "var(--s-b)", width: 1.25, markers: true, at: (v) => interpLog(aps.B.x, aps.B.y, v) });
@@ -1680,17 +1912,21 @@ window.STREAM_SITE = {
       series,
     });
     const mc = r.mean.map((v, i) => Math.max(v - r.single[i], 0));
-    const cmax = Math.max(...r.counts, ...r.invA.fit, ...r.invB.fit) * 1.08 || 1;
+    const okI = r.counts.map((c, i) => (Number.isFinite(c) ? i : -1)).filter((i) => i >= 0);
+    const tOk = okI.map((i) => r.tBins[i]), cOk = okI.map((i) => r.counts[i]);
+    const cmax = Math.max(...cOk, ...r.invA.fit, ...r.invB.fit, ...(meas ? r.mean : [])) * 1.08 || 1;
     const t = r.tBins, tEnd = t[t.length - 1] + job.params.t_bin / 2;
     const at = (arr) => (v) => { const i = Math.min(arr.length - 1, Math.max(0, Math.floor(v / job.params.t_bin))); return arr[i]; };
-    legend($("lg2"), [{ name: "Simulated counts", color: "var(--s-truth)" }, { name: "From multiply charged particles", color: "var(--s-mc)", cls: "fill" }, { name: "Fit, A", color: "var(--s-a)", cls: "dash" }, { name: "Fit, B", color: "var(--s-b)" }]);
+    legend($("lg2"), meas
+      ? [{ name: `Measured counts (${r.measured.name})`, color: "var(--s-truth)" }, { name: "Expected for this setup", color: "var(--ink-3)", cls: "dash" }, { name: "Fit, A", color: "var(--s-a)", cls: "dash" }, { name: "Fit, B", color: "var(--s-b)" }]
+      : [{ name: "Simulated counts", color: "var(--s-truth)" }, { name: "From multiply charged particles", color: "var(--s-mc)", cls: "fill" }, { name: "Fit, A", color: "var(--s-a)", cls: "dash" }, { name: "Fit, B", color: "var(--s-b)" }]);
     drawChart($("c2"), {
       label: "Raw CPC counts versus time",
       x: { domain: [0, tEnd], log: false, ticks: niceTicks(0, tEnd, 6), title: "Time from scan start (s)", fmt: (v) => v.toFixed(1) + " s" },
-      y: { domain: [0, cmax], ticks: niceTicks(0, cmax, 5), title: "Counts per bin", fmtv: (v) => v.toFixed(1) },
+      y: { domain: [0, cmax], ticks: niceTicks(0, cmax, 5), title: "Counts per bin", fmtv: (v) => (Number.isFinite(v) ? v.toFixed(1) : "no data") },
       series: [
-        { name: "Multiply charged", x: t, y: mc, color: "var(--s-mc)", area: true, areaOpacity: 0.35, noLine: true, at: at(mc) },
-        { name: "Counts", x: t, y: r.counts, color: "var(--s-truth)", width: 1.25, at: at(r.counts) },
+        meas ? { name: "Expected", x: t, y: r.mean, color: "var(--ink-3)", dash: true, width: 1.25, at: at(r.mean) } : { name: "Multiply charged", x: t, y: mc, color: "var(--s-mc)", area: true, areaOpacity: 0.35, noLine: true, at: at(mc) },
+        { name: meas ? "Measured" : "Counts", x: tOk, y: cOk, color: "var(--s-truth)", width: 1.25, at: at(r.counts) },
         { name: "Fit A", x: t, y: r.invA.fit, color: "var(--s-a)", dash: true, at: at(r.invA.fit) },
         { name: "Fit B", x: t, y: r.invB.fit, color: "var(--s-b)", at: at(r.invB.fit) },
       ],
@@ -1700,12 +1936,12 @@ window.STREAM_SITE = {
     const truthAt = (dd) => interpLog(r.d, r.nTrue, dd);
     const integ = (dj, y, f) => { let s = 0; for (let i = 0; i < y.length - 1; i++) { const dm = Math.sqrt(dj[i] * dj[i + 1]) * 1e9; if (f(dm)) s += 0.5 * (y[i] + y[i + 1]) * Math.log(dj[i + 1] / dj[i]); } return s; };
     const metrics = (dj, y) => ({ tot: integ(dj, y, () => true), small: integ(dj, y, (d) => d < 50), large: integ(dj, y, (d) => d > 100) });
-    const chi = (fit) => { let s = 0; r.counts.forEach((c, i) => { s += Math.pow(c - fit[i], 2) / Math.max(fit[i], 1); }); return s / r.counts.length; };
+    const chi = (fit) => { let s = 0; okI.forEach((i) => { s += Math.pow(r.counts[i] - fit[i], 2) / Math.max(fit[i], 1); }); return s / Math.max(okI.length, 1); };
     const tA = metrics(r.invA.dj, r.invA.dj.map(truthAt)), tB = metrics(r.invB.dj, r.invB.dj.map(truthAt));
     const mA = metrics(r.invA.dj, r.invA.x), mB = metrics(r.invB.dj, r.invB.x);
     const cell = (v, ref) => { const pct = ref ? (v - ref) / ref * 100 : 0; return `<td class="num">${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(2)}${ref != null ? `<div class="delta">${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%</div>` : ""}</td>`; };
     let html = `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
-      <tr><td><span class="sw2" style="background:var(--s-truth)"></span>Truth, dry, within scan range</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
+      <tr><td><span class="sw2" style="background:var(--s-truth)"></span>${meas ? "Setup aerosol (simulation input), within scan range" : "Truth, dry, within scan range"}</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-a)"></span>Inversion A</td>${cell(mA.tot, tA.tot)}${cell(mA.small, tA.small)}${cell(mA.large, tA.large)}<td class="num">${chi(r.invA.fit).toFixed(2)}</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-b)"></span>Inversion B</td>${cell(mB.tot, tB.tot)}${cell(mB.small, tB.small)}${cell(mB.large, tB.large)}<td class="num">${chi(r.invB.fit).toFixed(2)}</td></tr></tbody>`;
     if (r.aps) {
@@ -1855,6 +2091,69 @@ window.STREAM_SITE = {
     db.doc("moderation/reviews").onSnapshot((snap) => { state.reviews = snap.exists ? Object.assign({}, snap.data()) : {}; onLibraryChange(); }, () => {});
   }
 
+  // ------------------------------------------------------------ CPC model picker in the Setup values
+  const CAT = window.STREAM_CATALOG;
+  if (CAT) {
+    const groups = new Map();
+    CAT.cpc.forEach((m) => { const g = m.maker + (m.status === "discontinued" ? " (discontinued)" : ""); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); });
+    $("cpcModel").innerHTML = `<option value="">Custom values</option>` + [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) => `<option value="${esc(m.id)}">${esc(m.model)} · ${m.d50_nm} nm</option>`).join("")}</optgroup>`).join("");
+    $("cpcModel").addEventListener("change", () => {
+      const m = CAT.cpc.find((x) => x.id === $("cpcModel").value); if (!m) return;
+      const v = CAT.cpcParams(m); $("c50").value = v.d50_nm; $("c0").value = v.d0_nm; $("tau").value = v.tau_s;
+    });
+    ["c50", "c0", "tau"].forEach((id) => $(id).addEventListener("input", () => { $("cpcModel").value = ""; }));
+  }
+
+  // ------------------------------------------------------------ measured data
+  function readTwoCols(text) {
+    const t = [], y = []; let header = "";
+    text.split(/\r?\n/).forEach((line) => {
+      const L = line.trim(); if (!L || L.startsWith("#")) { if (L) header += " " + L.toLowerCase(); return; }
+      const parts = L.split(/[,;\t]|\s+/).filter(Boolean), a = parseFloat(parts[0]), b = parseFloat(parts[1]);
+      if (parts.length < 2 || !isFinite(a) || !isFinite(b)) { if (!t.length) header += " " + L.toLowerCase(); return; }
+      t.push(a); y.push(b);
+    });
+    return { t, y, header };
+  }
+  function setMeasMsg(text, err) { msg("measMsg", text, err); }
+  $("measFile").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    try {
+      const { t, y, header } = readTwoCols(await f.text());
+      if (t.length < 5) throw new Error("Couldn't find at least five rows of time (s) and counts.");
+      const order = t.map((v, i) => i).sort((a, b) => t[a] - t[b]);
+      const conc = /cm-3|cm⁻³|cm\^-3|#\/cc|\/cm3|#\/cm|concentration/.test(header);
+      state.measured = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), t: order.map((i) => t[i]), y: order.map((i) => y[i]), conc };
+      $("measRm").hidden = false;
+      const span = state.measured.t[state.measured.t.length - 1] - state.measured.t[0];
+      setMeasMsg(`Loaded ${t.length} records covering ${span.toFixed(0)} s, read as ${conc ? "concentrations (cm⁻³)" : "counts per record"}. Results now show the inversions of this scan.`);
+      if (window.streamTrack) window.streamTrack("upload-scan");
+      go();
+    } catch (err) { setMeasMsg(err.message, true); }
+  });
+  $("measRm").addEventListener("click", () => { state.measured = null; $("measRm").hidden = true; setMeasMsg(""); go(); });
+  $("refFile").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    try {
+      const { t, y, header } = readTwoCols(await f.text());
+      if (t.length < 3) throw new Error("Couldn't find at least three rows of diameter and dN/dlogDp.");
+      const um = /µm|\bum\b|micro/.test(header.split(/[,;\t]/)[0] || header);
+      const pts = t.map((d, i) => [um ? d * 1000 : d, y[i]]).filter((q) => q[0] > 0).sort((a, b) => a[0] - b[0]);
+      state.reference = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), x: pts.map((q) => q[0]), y: pts.map((q) => Math.max(q[1], 0)) };
+      $("refRm").hidden = false;
+      setMeasMsg(`Reference loaded: ${pts.length} points${um ? ", diameters read as µm" : ""}.`);
+      if (lastRun) render(lastRun.r, lastRun.job);
+    } catch (err) { setMeasMsg(err.message, true); }
+  });
+  $("refRm").addEventListener("click", () => { state.reference = null; $("refRm").hidden = true; setMeasMsg(""); if (lastRun) render(lastRun.r, lastRun.job); });
+  $("measEx").addEventListener("click", () => {
+    if (!lastRun) return;
+    const { r, job } = lastRun, q = job.params.qa * 1e6;
+    const rows = ["# Example STREAM scan file: simulated counts for the current setup, as concentrations.", "# One row per CPC record; time is from the start of the DMA up-scan.", "time_s,concentration_cm-3"];
+    r.tBins.forEach((tt, i) => { if (Number.isFinite(r.mean[i])) rows.push(`${tt.toFixed(2)},${(r.mean[i] / (q * job.params.t_bin)).toPrecision(5)}`); });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" })); a.download = "stream-example-scan.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
   const onRun = [];
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,
     readJob, drawChart, legend, interpLog, niceTicks, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
@@ -1872,6 +2171,37 @@ window.STREAM_SITE = {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const NS = "http://www.w3.org/2000/svg";
   const NW = 136, NH = 46, VW = 960, VH = 420;
+  const CAT = window.STREAM_CATALOG || null;
+  // ------------------------------------------------------------ instrument models (catalog + the user's own)
+  const USER_KEY = "stream.userModels.v1";
+  function userModels() { try { return JSON.parse(localStorage.getItem(USER_KEY) || "[]"); } catch (e) { return []; } }
+  function saveUserModels(list) { try { localStorage.setItem(USER_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
+  function cpcModels() { return (CAT ? CAT.cpc : []).concat(userModels().filter((m) => m.type === "cpc")); }
+  function cpcModel(id) { return id ? cpcModels().find((m) => m.id === id) || null : null; }
+  function cpcValues(m) { return CAT ? CAT.cpcParams(m) : { d50_nm: m.d50_nm, d0_nm: m.d0_nm != null ? m.d0_nm : 0.45 * m.d50_nm, tau_s: m.tau_s || 0.6, d0from: "", taufrom: "" }; }
+  function modelOptions(sel) {
+    const groups = new Map();
+    cpcModels().forEach((m) => { const g = m.user ? "My models" : m.maker + (m.status === "discontinued" ? " (discontinued)" : ""); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); });
+    return `<option value="">Custom values</option>` + [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.user ? m.model : m.model + " · " + m.d50_nm + " nm")}</option>`).join("")}</optgroup>`).join("");
+  }
+  function modelInfo(n) {
+    const m = cpcModel(n.params.model);
+    if (!m) return `<p class="delta">Pick a model to fill in its values, or enter your own.</p><div class="runbar"><button type="button" class="small" id="dgi-savemodel">Save as my model</button></div>`;
+    const v = cpcValues(m), fmtN = (x) => x >= 1e4 ? x.toExponential(0).replace("e+", "e") : x;
+    const bits = [m.fluid, m.flow_lpm ? `${m.flow_lpm} L/min through the optics` : null, m.max_conc ? `single count to ${fmtN(m.max_conc)} cm⁻³` : null].filter(Boolean).join(" · ");
+    const est = (m.assumed || []).length ? `<br><b>Estimated, not from the maker:</b> ${m.assumed.map((a) => ({ d50_nm: "d50", flow_lpm: "flow", tau_s: "mixing time", d0_nm: "d0" }[a] || a)).join(", ")}.` : "";
+    return `<p class="delta">${esc(bits)}<br>d0 ${v.d0_nm} nm (${esc(v.d0from)}); τ ${v.tau_s} s (${esc(v.taufrom)}).${m.notes ? "<br>" + esc(m.notes) : ""}${est}
+      ${(m.sources || []).map((s) => s.u ? `<br><a href="${esc(s.u)}" target="_blank" rel="noopener">${esc(s.t)}</a>` : `<br>${esc(s.t)}`).join("")}</p>
+      <div class="runbar"><button type="button" class="small" id="dgi-dlmodel">Download catalog entry</button>${m.user ? `<button type="button" class="small" id="dgi-rmmodel">Delete my model</button>` : ""}</div>`;
+  }
+  // Match free text such as "TSI 3776" or "3775 CPC" to a catalog entry (longest model number wins).
+  function matchModel(text) {
+    const t = String(text).toLowerCase().replace(/[^a-z0-9.]+/g, " ");
+    let best = null, bl = 0;
+    cpcModels().forEach((m) => { const key = String(m.model).toLowerCase().split(/[ (]/)[0].replace(/[^a-z0-9.]+/g, " ").trim(); if (key.length >= 3 && (" " + t + " ").includes(" " + key + " ") && key.length > bl) { best = m; bl = key.length; } });
+    return best;
+  }
+  function entryText(m) { const o = Object.assign({}, m); delete o.user; delete o.type; return JSON.stringify(o, null, 2) + ","; }
 
   // ------------------------------------------------------------ component catalog
   // sim: "yes" = modeled; "pass" = on the path, transmitted unchanged for now; "no" = not simulated yet
@@ -1883,14 +2213,14 @@ window.STREAM_SITE = {
     neutralizer: { label: "Neutralizer", sim: "yes", params: [P("charges", "Charges tracked", "", 6), P("kind", "Source", "", "Radioactive", "text")] },
     dma: { label: "DMA", sim: "yes", params: [P("column", "Column", "", "long", "column"), P("sheath_lpm", "Sheath", "L/min", 3), P("aerosol_lpm", "Aerosol", "L/min", 0.3),
       P("v_start", "Voltage start", "V", 10), P("v_end", "Voltage end", "V", 9500), P("scan_s", "Up-scan", "s", 60), P("bin_s", "Count bin", "s", 0.5), P("loss_m", "Loss length", "m", 13)] },
-    cpc: { label: "CPC", sim: "yes", params: [P("d50_nm", "d50", "nm", 7), P("d0_nm", "Cutoff d0", "nm", 3), P("tau_s", "Mixing time", "s", 0.6)] },
+    cpc: { label: "CPC", sim: "yes", params: [P("model", "Model", "", "", "model"), P("d50_nm", "d50", "nm", 7), P("d0_nm", "Cutoff d0", "nm", 3), P("tau_s", "Mixing time", "s", 0.6)] },
     diluter: { label: "Diluter", sim: "yes", params: [P("factor", "Dilution factor", "×", 10)] },
     dryer: { label: "Dryer", sim: "yes", params: [P("rh_out_pct", "Outlet RH", "%", 15), P("length_m", "Length", "m", 0.3), P("id_mm", "Flow path ⌀", "mm", 10)] },
     humidifier: { label: "Humidifier", sim: "pass", params: [] },
     mixing_chamber: { label: "Mixing chamber", sim: "pass", params: [] },
     splitter: { label: "Flow splitter", sim: "pass", params: [] },
     valve: { label: "Valve", sim: "pass", params: [] },
-    opc: { label: "OPC", sim: "no", params: [] },
+    opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     aps: { label: "APS", sim: "yes", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("sample_s", "Sample time", "s", 20), P("d50_lo_um", "Lower d50", "µm", 0.6), P("cut_um", "Inlet cut", "µm", 15), P("res", "Resolution σg", "", 1.05)] },
     electrometer: { label: "Electrometer", sim: "no", params: [] },
     filter: { label: "Filter", sim: "no", params: [] },
@@ -1927,6 +2257,10 @@ window.STREAM_SITE = {
       const s = mk("source", "Atomizer", 90, 200), dl = mk("diluter", null, 260, 200, { factor: 20 }), dr = mk("dryer", "Diffusion dryer", 430, 200), n = mk("neutralizer", null, 600, 200), d = mk("dma", "DMA (long)", 770, 120), c = mk("cpc", null, 770, 290);
       return { nodes: [s, dl, dr, n, d, c], edges: [ed(s, dl, { length_m: 0.5, id_mm: 6.35 }), ed(dl, dr, { length_m: 0.3, id_mm: 6.35 }), ed(dr, n, { length_m: 0.5, id_mm: 4.6, bends: 1 }), ed(n, d), ed(d, c, { length_m: 0.3, id_mm: 4.6 })] }; } },
   ];
+  // Whole instruments defined as data in src/instruments.js become template cards too.
+  (CAT ? CAT.systems : []).forEach((sys) => TEMPLATES.push({ key: sys.key, name: sys.name, desc: sys.desc, aerosol: sys.aerosol, notes: sys.notes, build() {
+    const byK = {}; const nodes = sys.nodes.map((nd) => (byK[nd.k] = mk(nd.type, nd.label, nd.x, nd.y, Object.assign({}, nd.params || {}, nd.model ? { model: nd.model } : {}))));
+    return { nodes, edges: sys.edges.map((e) => { const o = Object.assign({}, e); delete o.from; delete o.to; return ed(byK[e.from], byK[e.to], o); }) }; } }));
 
   // ------------------------------------------------------------ state
   const st = { graph: null, sel: null, image: null, imageName: "", source: "", templateKey: null, dirty: false };
@@ -2099,7 +2433,26 @@ window.STREAM_SITE = {
   function fieldHtml(p, v, idp) {
     if (p.kind === "column") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="long" ${v === "long" ? "selected" : ""}>Long</option><option value="nano" ${v === "nano" ? "selected" : ""}>Nano</option></select></div>`;
     if (p.kind === "text") return `<div class="fld"><label for="${idp}">${p.label}</label><input type="text" id="${idp}" data-p="${p.key}" value="${esc(v)}"></div>`;
+    if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(v)}</select></div>`;
     return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"></div>`;
+  }
+  function wireModelButtons(n) {
+    const save = $("dgi-savemodel"), dl = $("dgi-dlmodel"), rm = $("dgi-rmmodel");
+    if (save) save.addEventListener("click", () => {
+      const name = (window.prompt("Name for this CPC model (for example, maker and model):", n.label) || "").trim(); if (!name) return;
+      const src = (window.prompt("Where do these values come from? Calibration certificate, paper or URL (optional):", "") || "").trim();
+      const m = { id: "my-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now().toString(36).slice(-4), type: "cpc", user: true, maker: "", model: name, status: "current",
+        fluid: "", d50_nm: +n.params.d50_nm, d0_nm: +n.params.d0_nm, tau_s: +n.params.tau_s, notes: "Saved from the STREAM diagram editor.", sources: src ? [{ t: src, u: /^https?:\/\//.test(src) ? src : "" }] : [] };
+      const list = userModels(); list.push(m);
+      if (!saveUserModels(list)) { window.alert("This browser would not save the model. Its values stay on this block."); return; }
+      n.params.model = m.id; changed(true);
+    });
+    if (dl) dl.addEventListener("click", () => {
+      const m = cpcModel(n.params.model); if (!m) return;
+      const text = "// Add to the CPC list in src/instruments.js (fill in maker, fluid and sources), then open a pull request.\n" + entryText(m) + "\n";
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = `stream-cpc-${m.id}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    if (rm) rm.addEventListener("click", () => { saveUserModels(userModels().filter((x) => x.id !== n.params.model)); n.params.model = ""; changed(true); });
   }
   function inspect() {
     const box = $("dg-inspector"), g = st.graph;
@@ -2112,6 +2465,7 @@ window.STREAM_SITE = {
         <div class="fld"><label for="dgi-label">Label</label><input type="text" id="dgi-label" value="${esc(n.label)}"></div>
         <div class="fld"><label for="dgi-type">Type</label><select id="dgi-type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${t.label}</option>`).join("")}</select></div>
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
+        ${n.type === "cpc" ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
@@ -2120,8 +2474,11 @@ window.STREAM_SITE = {
         const p = T.params.find((x) => x.key === inp.dataset.p);
         n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : parseFloat(inp.value)) : inp.value;
         if (p.key === "column") n.params.loss_m = inp.value === "nano" ? 3.6 : 13;
-        changed(p.key === "column");
+        if (p.key === "model") { const m = cpcModel(inp.value); if (m) { const v = cpcValues(m); Object.assign(n.params, { d50_nm: v.d50_nm, d0_nm: v.d0_nm, tau_s: v.tau_s }); if (n.label === T.label || /^CPC\b/.test(n.label)) n.label = "CPC " + m.model; } }
+        else if (n.type === "cpc" && n.params.model && ["d50_nm", "d0_nm", "tau_s"].includes(p.key)) { n.params.model = ""; const sel = $("dgi-p-model"); if (sel) sel.value = ""; $("dgi-modelinfo").innerHTML = modelInfo(n); wireModelButtons(n); changed(false); return; }
+        changed(p.key === "column" || p.key === "model");
       }));
+      if (n.type === "cpc") wireModelButtons(n);
       if ($("dgi-link")) $("dgi-link").addEventListener("click", () => connect(n.id, $("dgi-to").value));
       $("dgi-del").addEventListener("click", () => { g.nodes = g.nodes.filter((x) => x.id !== n.id); g.edges = g.edges.filter((e) => e.from !== n.id && e.to !== n.id); st.sel = null; changed(true); });
     } else {
@@ -2164,6 +2521,7 @@ window.STREAM_SITE = {
     $("col").value = v.dma.column === "nano" ? "nano" : "long";
     setv("qsh", v.dma.sheath_lpm); setv("qa", v.dma.aerosol_lpm); setv("V1", v.dma.v_start); setv("V2", v.dma.v_end); setv("tscan", v.dma.scan_s); setv("tbin", v.dma.bin_s); setv("leff", v.dma.loss_m);
     setv("c50", v.cpc.d50_nm); setv("c0", v.cpc.d0_nm); setv("tau", v.cpc.tau_s);
+    if ($("cpcModel")) $("cpcModel").value = v.cpc.model && [...$("cpcModel").options].some((o) => o.value === v.cpc.model) ? v.cpc.model : "";
     if (v.tpl != null) setv("tpl", v.tpl);
     setv("rhsrc", v.rhSrc);
     $("dryOn").checked = !!v.dryer; if (v.dryer) { setv("dryRH", v.dryer.rh_out_pct); setv("dryL", v.dryer.length_m); setv("dryD", v.dryer.id_mm); }
@@ -2196,6 +2554,7 @@ window.STREAM_SITE = {
     const t = TEMPLATES.find((x) => x.key === b.dataset.key); st.templateKey = t.key;
     window.streamTrack && window.streamTrack("template-" + t.key);
     loadGraph(t.build(), "Template · " + t.name, t.aerosol || [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]], true);
+    if (t.notes) { const m = $("dg-applymsg"); m.textContent = (m.textContent ? m.textContent + " " : "") + t.notes; }
   });
 
   // ------------------------------------------------------------ upload + read with Claude
@@ -2251,7 +2610,7 @@ Rules:
 - x and y are the approximate center of the component as fractions of the image width and height (0 to 1).
 - Connections point downstream, in the direction the aerosol flows.
 - Fill a number only when it is written on the diagram; otherwise use null. Convert units (inches to mm, cm to m, cc/min to L/min).
-- params may include, when written: for source "rh_pct"; for impactor or cyclone "d50_nm"; for dryer "rh_out_pct", "length_m"; for dma "sheath_lpm", "aerosol_lpm", "scan_s", "column" ("long" or "nano"); for cpc "d50_nm"; for aps "flow_lpm", "sample_s"; for diluter "factor"; for neutralizer "kind".
+- params may include, when written: for source "rh_pct"; for impactor or cyclone "d50_nm"; for dryer "rh_out_pct", "length_m"; for dma "sheath_lpm", "aerosol_lpm", "scan_s", "column" ("long" or "nano"); for cpc "d50_nm" and, if a make and model are written, "model" (for example "TSI 3776"); for aps "flow_lpm", "sample_s"; for diluter "factor"; for neutralizer "kind".
 - Do not invent components that are not drawn.`;
 
   $("dg-read").addEventListener("click", async () => {
@@ -2287,7 +2646,7 @@ Rules:
       n.x = isFinite(fx) ? 30 + NW / 2 + Math.min(Math.max(fx, 0), 1) * (VW - NW - 60) : 100 + i * 150;
       n.y = isFinite(fy) ? 20 + NH / 2 + Math.min(Math.max(fy, 0), 1) * (VH - NH - 40) : VH / 2;
       const prm = c.params && typeof c.params === "object" ? c.params : {};
-      (TYPES[type].params).forEach((p) => { const v = prm[p.key]; if (p.kind === "num" && isFinite(+v) && v !== null && v !== "") n.params[p.key] = +v; else if (p.kind !== "num" && typeof v === "string" && v) n.params[p.key] = p.kind === "column" ? (/nano/i.test(v) ? "nano" : "long") : v.slice(0, 40); });
+      (TYPES[type].params).forEach((p) => { const v = prm[p.key]; if (p.kind === "num" && isFinite(+v) && v !== null && v !== "") n.params[p.key] = +v; else if (p.kind === "model" && typeof v === "string" && v) { const m = matchModel(v); if (m) { const mv = cpcValues(m); Object.assign(n.params, { model: m.id, d50_nm: prm.d50_nm != null && isFinite(+prm.d50_nm) ? +prm.d50_nm : mv.d50_nm, d0_nm: mv.d0_nm, tau_s: mv.tau_s }); } } else if (p.kind !== "num" && typeof v === "string" && v) n.params[p.key] = p.kind === "column" ? (/nano/i.test(v) ? "nano" : "long") : v.slice(0, 40); });
       if (type === "dma" && !prm.column && /nano|3085/i.test(n.label)) { n.params.column = "nano"; n.params.loss_m = 3.6; }
       idmap.set(String(c.id), n); nodes.push(n);
     });

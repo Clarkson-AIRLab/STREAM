@@ -4,9 +4,11 @@ here = Path(__file__).parent
 src = here / "src"
 page = (src / "page.src.html").read_text()
 engine = (src / "engine.js").read_text()
+catalog = (src / "instruments.js").read_text()
 diagram_js = (src / "diagram.js").read_text()
-assert "</script" not in engine and "</script" not in diagram_js
-page = (page.replace("/*ENGINE*/", engine)
+assert "</script" not in engine and "</script" not in diagram_js and "</script" not in catalog
+page = (page.replace("/*CATALOG*/", catalog)
+            .replace("/*ENGINE*/", engine)
             .replace("/*DIAGRAM_CSS*/", (src / "diagram.css").read_text())
             .replace("<!--DIAGRAM_HTML-->", (src / "diagram.html").read_text())
             .replace("/*DIAGRAM_JS*/", diagram_js))
