@@ -110,14 +110,93 @@
     t_plumb: 1.0, cpc_tau: 0.6, cpc_d50: 7e-9, cpc_d0: 3e-9,
     max_charge: 6,
     kappa: 0.3, rh_src: 0.3, rh_inst: 0.3, chi: 1.0, dil: 1, segments: null,
+    n_re: 1.53, n_im: 0,   // dry-particle refractive index (visible; ammonium sulfate ≈ 1.53)
   };
   // model ids per component
   const CURRENT = { slip: "kim2005", line_diff: "gk1949", line_settle: "thomas", line_bend: "pui1987", impactor: "stk50",
     charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "trajectory",
-    cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi" };
+    cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi", ops_ri: "aerosol" };
   const LEGACY = { slip: "davies1945", line_diff: "none", line_settle: "none", line_bend: "none", impactor: "none",
     charging: "w88", charges: "single", dma_tf: "triangle", dma_loss: "none", scanning: "steady",
-    cpc_eff: "none", cpc_response: "fixed_delay", growth: "none", aps_conv: "none", aps_eff: "none", shape: "sphere" };
+    cpc_eff: "none", cpc_response: "fixed_delay", growth: "none", aps_conv: "none", aps_eff: "none", shape: "sphere", ops_ri: "calibration" };
+
+  // linear interpolation in ascending xs, clamped at the ends
+  function interpLin(xs, ys, x) {
+    const n = xs.length; if (x <= xs[0]) return ys[0]; if (x >= xs[n - 1]) return ys[n - 1];
+    let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+    const t = (x - xs[lo]) / (xs[hi] - xs[lo] || 1); return ys[lo] + t * (ys[hi] - ys[lo]);
+  }
+  // ---- Mie scattering (Bohren & Huffman 1983, BHMIE) ----
+  // Mean of |S1|² and |S2|² (unpolarized light) at each cosine in mus, for a sphere with complex
+  // refractive index mr + i·mi and size parameter x = πd/λ.
+  function mieIntensity(mr, mi, x, mus) {
+    const nang = mus.length, nstop = Math.floor(x + 4.05 * Math.cbrt(x) + 2);
+    const yr = mr * x, yi = mi * x, ymod = Math.hypot(yr, yi), nmx = Math.max(nstop, Math.round(ymod)) + 15;
+    // logarithmic derivative D_n(mx), downward recurrence: D_{n-1} = n/y − 1/(D_n + n/y)
+    const Dr = new Float64Array(nmx + 1), Di = new Float64Array(nmx + 1);
+    const y2 = yr * yr + yi * yi;
+    for (let n = nmx; n >= 1; n--) {
+      const nyr = n * yr / y2, nyi = -n * yi / y2;              // n / y
+      const ar = Dr[n] + nyr, ai = Di[n] + nyi, a2 = ar * ar + ai * ai;
+      Dr[n - 1] = nyr - ar / a2; Di[n - 1] = nyi + ai / a2;    // n/y − 1/(D + n/y)
+    }
+    const m2 = mr * mr + mi * mi;
+    let psi0 = Math.cos(x), psi1 = Math.sin(x), chi0 = -Math.sin(x), chi1 = Math.cos(x);
+    const pi0 = new Float64Array(nang), pi1 = new Float64Array(nang).fill(1);
+    const s1r = new Float64Array(nang), s1i = new Float64Array(nang), s2r = new Float64Array(nang), s2i = new Float64Array(nang);
+    for (let n = 1; n <= nstop; n++) {
+      const fn = (2 * n + 1) / (n * (n + 1));
+      const psi = (2 * n - 1) / x * psi1 - psi0, chi = (2 * n - 1) / x * chi1 - chi0;
+      // xi = psi − i·chi, xi1 = psi1 − i·chi1
+      // a_n: (D/m + n/x)
+      const dmr = (Dr[n] * mr + Di[n] * mi) / m2 + n / x, dmi = (Di[n] * mr - Dr[n] * mi) / m2;
+      let nr = dmr * psi - psi1, ni = dmi * psi;
+      let dr = dmr * psi + dmi * chi - psi1, di = dmi * psi - dmr * chi + chi1;
+      let q = dr * dr + di * di;
+      const anr = (nr * dr + ni * di) / q, ani = (ni * dr - nr * di) / q;
+      // b_n: (m·D + n/x)
+      const mdr = mr * Dr[n] - mi * Di[n] + n / x, mdi = mr * Di[n] + mi * Dr[n];
+      nr = mdr * psi - psi1; ni = mdi * psi;
+      dr = mdr * psi + mdi * chi - psi1; di = mdi * psi - mdr * chi + chi1;
+      q = dr * dr + di * di;
+      const bnr = (nr * dr + ni * di) / q, bni = (ni * dr - nr * di) / q;
+      for (let j = 0; j < nang; j++) {
+        const mu = mus[j], pj = pi1[j], tau = n * mu * pj - (n + 1) * pi0[j];
+        s1r[j] += fn * (anr * pj + bnr * tau); s1i[j] += fn * (ani * pj + bni * tau);
+        s2r[j] += fn * (anr * tau + bnr * pj); s2i[j] += fn * (ani * tau + bni * pj);
+        const pn = ((2 * n + 1) * mu * pj - (n + 1) * pi0[j]) / n;
+        pi0[j] = pj; pi1[j] = pn;
+      }
+      psi0 = psi1; psi1 = psi; chi0 = chi1; chi1 = chi;
+    }
+    const out = new Float64Array(nang);
+    for (let j = 0; j < nang; j++) out[j] = 0.5 * (s1r[j] * s1r[j] + s1i[j] * s1i[j] + s2r[j] * s2r[j] + s2i[j] * s2i[j]);
+    return out;
+  }
+  // Light scattered into the collection optics (m², up to a constant): ∫ over each angle range of
+  // I(θ)/k² · 2π sinθ dθ, averaged over the source spectrum. inst.wl: [[λ m, weight], ...],
+  // inst.ranges: [[θ1°, θ2°], ...]. Full azimuth and unpolarized light are assumed.
+  const MIE_CACHE = new Map();
+  function opticalSignal(inst, d, mr, mi) {
+    const key = inst.key + "|" + d.toPrecision(5) + "|" + mr.toFixed(4) + "|" + mi.toFixed(4);
+    const hit = MIE_CACHE.get(key); if (hit !== undefined) return hit;
+    let tot = 0;
+    for (const [lam, w] of inst.wl) {
+      const x = Math.PI * d / lam, k = 2 * Math.PI / lam;
+      for (const [a1, a2] of inst.ranges) {
+        const span = a2 - a1, n = Math.min(600, Math.max(24, Math.ceil(span * Math.max(x, 1) / 15))) | 1; // odd count for Simpson
+        const th = Array.from({ length: n }, (_, j) => (a1 + span * j / (n - 1)) * Math.PI / 180);
+        const I = mieIntensity(mr, mi, x, th.map(Math.cos));
+        const h = span * Math.PI / 180 / (n - 1);
+        let s = 0;
+        for (let j = 0; j < n; j++) s += (j === 0 || j === n - 1 ? 1 : j % 2 ? 4 : 2) * I[j] * Math.sin(th[j]);
+        tot += w * 2 * Math.PI * s * h / 3 / (k * k);
+      }
+    }
+    if (MIE_CACHE.size > 200000) MIE_CACHE.clear();
+    MIE_CACHE.set(key, tot);
+    return tot;
+  }
 
   function logspace(a, b, n) { const out = new Float64Array(n); for (let i = 0; i < n; i++) out[i] = Math.pow(10, a + (b - a) * i / (n - 1)); return out; }
 
@@ -416,6 +495,70 @@
     };
     S.apsEdges = apsEdges;
 
+    // ---- optical particle spectrometers (UHSAS, POPS, CMASS, ...) ----
+    // o = { name, wl: [[λ m, w]], ranges: [[θ1°, θ2°]], cal: [n, k] of the calibration material, dmin, dmax (m),
+    //       channels, sig (ln spread of the pulse height), Q (m³/s), t (s), segments, rh, dil }
+    // The instrument sets channel thresholds at the light scattered by calibration particles of the
+    // channel-edge sizes. A particle lands in a channel by the light it scatters, so its reported size
+    // depends on its refractive index. Inversion turns thresholds back into sizes with an assumed index.
+    const WATER_N = 1.333;
+    const opsInst = (o) => ({ key: [o.wl.map((v) => v.join(":")).join(","), o.ranges.map((v) => v.join(":")).join(",")].join("/"), wl: o.wl, ranges: o.ranges });
+    const opsGrid = (o) => logspace(Math.log10(o.dmin * 0.35), Math.log10(Math.min(o.dmax * 1.6, 40e-6)), 260);
+    const monotone = (arr) => { const m = Float64Array.from(arr); for (let i = 1; i < m.length; i++) m[i] = Math.max(m[i], m[i - 1]); return m; };
+    // refractive index of a particle grown at rh (volume mixing with water)
+    const wetIndex = (cfgG, dDry, rh) => {
+      const gf = cfgG === "kappa" ? growthFactor(dDry, p.kappa, rh, g.T) : 1, f = 1 / (gf * gf * gf);
+      return { d: dDry * gf, n: f * p.n_re + (1 - f) * WATER_N, k: f * p.n_im };
+    };
+    const opsEdges = (o) => Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels));
+    S.opsThresholds = (o) => {
+      const inst = opsInst(o), G = opsGrid(o);
+      const R = monotone(Array.from(G, (dd) => opticalSignal(inst, dd, o.cal[0], o.cal[1])));
+      return opsEdges(o).map((e) => Math.exp(interpLin(Array.from(G, Math.log), Array.from(R, Math.log), Math.log(e))));
+    };
+    S.opsForward = (cfg, o) => {
+      const ph = physics(g, cfg.slip, chiOf(cfg)), segs = o.segments && o.segments.length ? o.segments : S.segmentsFor(o.Q);
+      const inst = opsInst(o), T = S.opsThresholds(o).map(Math.log), nc = T.length - 1, sig = Math.max(o.sig, 0.005);
+      const rows = Array.from({ length: nc }, () => new Float64Array(nd)), qcc = o.Q * 1e6;
+      const dlo = o.dmin * 0.35, dhi = Math.min(o.dmax * 1.6, 40e-6);
+      for (let i = 0; i < nd; i++) {
+        if (d[i] < dlo * 0.5) continue;
+        const w = wetIndex(cfg.growth, d[i], o.rh);
+        if (w.d > dhi) continue;
+        const wgt = S.linePen(cfg, ph, d[i], segs) * dlnd[i] * qcc * o.t;
+        if (!(wgt > 1e-14)) continue;
+        const x = Math.log(opticalSignal(inst, w.d, w.n, w.k));
+        for (let c = 0; c < nc; c++) {
+          const pr = 0.5 * (erf((T[c + 1] - x) / (Math.SQRT2 * sig)) - erf((T[c] - x) / (Math.SQRT2 * sig)));
+          if (pr > 1e-9) rows[c][i] = pr * wgt;
+        }
+      }
+      return rows;
+    };
+    S.opsInvert = (counts, cfg, o) => {
+      const ph = physics(g, cfg.slip, chiOf(cfg)), segs = o.segments && o.segments.length ? o.segments : S.segmentsFor(o.Q);
+      let edges;
+      if (cfg.ops_ri === "aerosol") {
+        // the same thresholds read as sizes of particles with the aerosol's own index (wet if growth is modeled)
+        const inst = opsInst(o), G = opsGrid(o), lnG = Array.from(G, Math.log);
+        const R = monotone(Array.from(G, (dd) => { const w = wetIndex(cfg.growth, dd, o.rh); return opticalSignal(inst, w.d, w.n, w.k); }));
+        const lnR = Array.from(R, Math.log);
+        edges = S.opsThresholds(o).map((t) => Math.exp(interpLin(lnR, lnG, Math.log(t))));   // dry sizes
+      } else {
+        edges = opsEdges(o);     // calibration-equivalent sizes, as the instrument reports them
+        if (cfg.growth === "kappa" && o.rh > 0) edges = edges.map((e) => { let dd = e; for (let it = 0; it < 20; it++) dd = e / growthFactor(dd, p.kappa, o.rh, g.T); return dd; });
+      }
+      const out = { d: [], y: [], lo: [], hi: [], edges };
+      for (let c = 0; c < counts.length; c++) {
+        const lo = edges[c], hi = edges[c + 1];
+        if (!(hi > lo * 1.0005)) continue;
+        const dc = Math.sqrt(lo * hi), pen = S.linePen(cfg, ph, dc, segs);
+        if (pen < 0.05) continue;
+        out.d.push(dc); out.lo.push(lo); out.hi.push(hi); out.y.push(counts[c] / (o.Q * 1e6 * o.t * pen * Math.log(hi / lo)));
+      }
+      return out;
+    };
+
     // ---- probe: the aerosol at any point of the setup ----
     // pr = { segments, rh, dil, impactor, neutralized, dmaV (volts or null), cpc, dmaLoss }
     S.probe = (cfg, n, pr) => {
@@ -527,6 +670,14 @@
         out.yLabel = "Counting efficiency";
         out.series.push({ name: "Counting efficiency", main: true, y: each((di) => { const w = wet(di); return cfg.cpc_eff === "exp_d50" ? 1 - Math.exp(-Math.LN2 * Math.max((w.d - p.cpc_d0) / (p.cpc_d50 - p.cpc_d0), 0)) : cfg.cpc_eff && cfg.cpc_eff.startsWith("user:") && custom[cfg.cpc_eff] ? clamp(tableInterp(custom[cfg.cpc_eff], w.d * 1e9), 0, 1) : 1; }) });
         out.notes.push(`d50 ${(p.cpc_d50 * 1e9).toFixed(1)} nm, no counts below ${(p.cpc_d0 * 1e9).toFixed(1)} nm. Mixing time ${p.cpc_tau} s smears the signal in time; that is not shown here.`);
+      } else if (spec.kind === "ops") {
+        const o = spec.o, inst = opsInst(o), T = S.opsThresholds(o), sg = Math.max(o.sig, 0.005);
+        const l0 = Math.log(T[0]), l1 = Math.log(T[T.length - 1]), dlo = o.dmin * 0.3;
+        out.yLabel = "Counting efficiency";
+        const curve = (fn) => each((di) => { if (di < dlo || di > 40e-6) return 0; const w = fn(di); const x = Math.log(opticalSignal(inst, w.d, w.n, w.k)); return 0.5 * (erf((l1 - x) / (Math.SQRT2 * sg)) - erf((l0 - x) / (Math.SQRT2 * sg))); });
+        out.series.push({ name: `This aerosol (n = ${p.n_re}${p.n_im ? " + " + p.n_im + "i" : ""})`, main: true, y: curve((di) => wetIndex(cfg.growth, di, spec.rh)) });
+        out.series.push({ name: `Calibration particles (n = ${o.cal[0]})`, y: curve((di) => ({ d: di, n: o.cal[0], k: o.cal[1] })) });
+        out.notes.push(`Channels span ${(o.dmin * 1e9).toFixed(0)}–${(o.dmax * 1e9).toFixed(0)} nm in calibration-particle size. Particles of another refractive index scatter a different amount of light, so they are counted and sized as if they were a different size.`);
       } else if (spec.kind === "aps") {
         const a = spec;
         out.yLabel = "Counting efficiency";
@@ -643,9 +794,16 @@
       const sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
       aps = { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(S.apsInvert(acounts, job.cfgB, a)) };
     }
+    const ops = (job.ops || []).map((o) => {
+      const odil = Math.max(1, o.dil || 1), rows = S.opsForward(job.truth, o);
+      const omean = matvec(rows, nTrue).map((v) => v / odil);
+      const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice();
+      const sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
+      return { name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(S.opsInvert(ocounts, job.cfgB, o)), range: [o.dmin, o.dmax] };
+    });
     return {
       d: Array.from(S.d), nTrue, tBins, counts, mean, single,
-      invA, invB, aps, measured: job.measured ? { name: job.measured.name || "measured scan", bins: counts.filter(Number.isFinite).length } : null,
+      invA, invB, aps, ops, measured: job.measured ? { name: job.measured.name || "measured scan", bins: counts.filter(Number.isFinite).length } : null,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]],
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth), impCutGeo: (job.truth.impactor === "none") ? null : S.geometricCut(job.truth),
         gfInst: growthFactor(100e-9, S.p.kappa, S.p.rh_inst, S.g.T) },
@@ -661,6 +819,6 @@
     return S.probe(job.truth, lognormal(S.d, job.modes), job.probe);
   }
 
-  const api = { Setup, run, probe, blockResponse, lognormal, CURRENT, LEGACY, DEFAULT, chargeFraction, gas, physics, tableInterp, growthFactor };
+  const api = { Setup, run, probe, blockResponse, lognormal, CURRENT, LEGACY, DEFAULT, chargeFraction, gas, physics, tableInterp, growthFactor, mieIntensity, opticalSignal };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM = api;
 })(typeof self !== "undefined" ? self : this);

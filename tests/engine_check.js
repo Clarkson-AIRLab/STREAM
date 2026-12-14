@@ -33,3 +33,27 @@ const merr = Math.abs(tot(r2.invB) / tot(r.invB) - 1);
 console.log(`Measured-scan path reproduces the simulated inversion within ${(merr * 100).toFixed(2)}%`);
 if (merr > 0.01) { console.error("FAIL: measured-scan inversion differs"); process.exit(1); }
 console.log("OK");
+
+// Mie: scattering efficiency against Bohren & Huffman's test case (m = 1.55, x = 5.213 → Qsca 3.1054)
+{
+  const n = 2001, th = [], mu = [];
+  for (let j = 0; j < n; j++) { th.push(Math.PI * j / (n - 1)); mu.push(Math.cos(th[j])); }
+  const I = S.mieIntensity(1.55, 0, 5.213, mu); let s2 = 0; const h = Math.PI / (n - 1);
+  for (let j = 0; j < n; j++) s2 += (j === 0 || j === n - 1 ? 1 : j % 2 ? 4 : 2) * I[j] * Math.sin(th[j]);
+  const q = 2 * s2 * h / 3 / (5.213 * 5.213);
+  console.log(`Mie Qsca, m = 1.55, x = 5.213: ${q.toFixed(4)} (Bohren & Huffman 3.1054)`);
+  if (Math.abs(q - 3.1054) > 0.002) { console.error("FAIL: Mie scattering efficiency"); process.exit(1); }
+}
+// Optical spectrometers: with the aerosol's own refractive index, inversion recovers the number in range
+for (const e of C.ops) {
+  const o = Object.assign(C.opsJob(C.opsParams(e), e.model), { rh: 0 });
+  const modes3 = [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]];
+  const rr = S.run({ params: { rh_src: 0, rh_inst: 0, n_re: 1.45 }, modes: modes3, truth: S.CURRENT, cfgA: S.LEGACY, cfgB: S.CURRENT, noise: false, ops: [o] }).ops[0];
+  const lo = e.id === "noaa-cmass" ? 1e-6 : 250e-9, hi = e.id === "noaa-cmass" ? 5e-6 : 700e-9;
+  let tN = 0; for (let k = 0; k < 2000; k++) { const dd = lo * Math.pow(hi / lo, (k + 0.5) / 2000); for (const [N, gm, sg] of modes3) { const ls = Math.log(sg); tN += N / (Math.sqrt(2 * Math.PI) * ls) * Math.exp(-Math.pow(Math.log(dd / gm), 2) / (2 * ls * ls)) * Math.log(hi / lo) / 2000; } }
+  const bn = (v) => { let s3 = 0; for (let i = 0; i < v.d.length; i++) { const a = Math.max(v.lo[i], lo), b = Math.min(v.hi[i], hi); if (b > a) s3 += v.y[i] * Math.log(b / a); } return s3; };
+  const eB = bn(rr.B) / tN - 1, eA = bn(rr.A) / tN - 1;
+  console.log(`${e.model}, n = 1.45: number in ${lo * 1e9}–${hi * 1e9} nm off by ${(eB * 100).toFixed(1)}% with the aerosol's index, ${(eA * 100).toFixed(0)}% with calibration sizes`);
+  if (Math.abs(eB) > 0.05) { console.error("FAIL: optical inversion with the true index"); process.exit(1); }
+}
+console.log("OK");

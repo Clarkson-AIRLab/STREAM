@@ -45,6 +45,7 @@ STREAM brings these developments to users as selectable, referenced models. Once
 | DMA | Triangular (Knutson & Whitby, 1975) or diffusing (Stolzenburg, 1988) transfer function; scanning approximation; diffusion losses |
 | CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 48 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
 | APS | Time-of-flight sizing with density and shape conversion (Stokes regime); counting efficiency |
+| Optical spectrometers (UHSAS, POPS, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index |
 
 Planned: full scanning DMA transfer functions (Dubey & Dhaniyala, 2008, 2011), integrated DMA–CPC response (Mai et al., 2018), non-Stokes APS correction, optical particle counters, low-cost sensors, and composition instruments including aerosol mass spectrometer lens transmission and collection efficiency.
 
@@ -58,6 +59,8 @@ Manufacturers rarely give every value STREAM needs, so some are derived:
 - **Mixing time τ** comes from the specified response time: T95 = 3τ, T90 = 2.3τ, T10–90 = 2.2τ.
 
 Values that are estimates rather than manufacturer specifications are listed under `assumed` and shown in the app. Replace them with your instrument's calibration certificate where you can.
+
+Optical particle spectrometers are listed under `ops`: wavelength (or white light), collection angles, calibration-particle refractive index, size range, channels and pulse-height spread. The UHSAS and POPS values come from the manufacturer manual and published papers. The CMASS optics are not published, so its entry is mostly estimates and says so.
 
 Whole instruments, such as the MSP WPS 1000XP, are defined the same way under `systems` and appear as templates.
 
@@ -94,6 +97,7 @@ To work on the code:
 
 ## Recent updates
 
+- **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, CMASS) with Mie scattering and a refractive-index setting for the aerosol
 - **Dec 2026** — Instrument catalog with 48 CPC models and the MSP WPS template; save your own models; invert measured scans and compare with reference distributions
 - **Nov 2026** — Trajectory-based scanning DMA transfer function
 - **Oct 2026** — Download probe signals and transfer functions as CSV; upload measured data and transfer functions for comparison
