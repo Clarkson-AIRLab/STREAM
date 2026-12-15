@@ -3594,7 +3594,11 @@ window.STREAM_SITE = {
     const opsPaths = g.nodes.filter((n) => n.type === "ops").map((node) => findPath(g, (n) => n === node)).filter(Boolean);
     const cpcPath = path ? null : findPath(g, (n) => n.type === "cpc");
     const anyPath = path || apsPath || opsPaths[0] || cpcPath || findPath(g, (n) => n.type !== "source" && TYPES[n.type] && (SINKS.includes(n.type) || FIXED.includes(n.type)));
-    if (!anyPath) return { ok: false, notes: ["Connect the aerosol source to an instrument (for example an APS, an optical spectrometer, a CPC, or a DMA followed by a CPC), in flow order."] };
+    if (!anyPath) {
+      const back = backwardEdges(g), byId = new Map(g.nodes.map((n) => [n.id, n]));
+      if (back.length) return { ok: false, back, notes: back.map((e) => `The tube from ${byId.get(e.from).label} to ${byId.get(e.to).label} points the wrong way: flow goes from the source toward the instruments.`) };
+      return { ok: false, notes: ["Connect the aerosol source to an instrument (for example an APS, an optical spectrometer, a CPC, or a DMA followed by a CPC), in flow order: from the source toward the instrument."] };
+    }
     const fp = flowPlan(g), edgeQ = fp.edgeQ;
     const ap = apsPath ? segmentsAlong(apsPath, apsPath.edges.length, edgeQ) : null;
     const opsB = opsPaths.map((op) => { const node = op.nodes[op.nodes.length - 1], sg = segmentsAlong(op, op.edges.length, edgeQ); return { label: node.label, params: Object.assign({}, node.params), segments: sg.segs, rh: sg.rh, dil: sg.dil, assumed: sg.assumed, path: op }; });
@@ -3701,7 +3705,10 @@ window.STREAM_SITE = {
   }
   function renderPath(pl) {
     const box = $("dg-path");
-    if (!pl.ok) { box.innerHTML = pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join(""); $("dg-summary").innerHTML = ""; $("dg-apply").disabled = true; return; }
+    if (!pl.ok) {
+      box.innerHTML = pl.notes.map((t, i) => `<span class="warn">${esc(t)}${pl.back && pl.back[i] ? ` <button type="button" class="small" data-flip="${pl.back[i].id}">Reverse this tube</button>` : ""}</span>`).join("");
+      $("dg-summary").innerHTML = ""; $("dg-apply").disabled = true; return;
+    }
     const flowBad = pl.flow.issues.length > 0 && !st.ignoreFlow;
     $("dg-apply").disabled = flowBad;
     const pathLine = (label, p) => `<span>${label}: ${p.nodes.map((n) => esc(n.label)).join(" → ")}</span>`;
@@ -3759,11 +3766,27 @@ window.STREAM_SITE = {
     $(id).innerHTML = Object.keys(UNITS[q]).map((u) => `<option value="${u}" ${u === U[q] ? "selected" : ""}>${u}</option>`).join("");
     $(id).addEventListener("change", () => { U[q] = $(id).value; try { localStorage.setItem(UNIT_KEY, JSON.stringify(U)); } catch (e) {} render(); inspect(); });
   });
+  // a tube drawn backwards (into the source, or out of an instrument that only takes air in) is turned round
+  const ENDS = ["aps", "ops", "opc", "cpc", "sensor", "electrometer", "filter", "pump"];
   function connect(a, b) {
+    const A = st.graph.nodes.find((n) => n.id === a), Bn = st.graph.nodes.find((n) => n.id === b);
+    let flipped = false;
+    if (A && Bn && (Bn.type === "source" || (ENDS.includes(A.type) && !ENDS.includes(Bn.type))) && A.type !== "source") { [a, b] = [b, a]; flipped = true; }
     if (st.graph.edges.some((e) => e.from === a && e.to === b)) { render(); return; }
     const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null, material: null };
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
+    if (flipped) { $("dg-applymsg").textContent = `Tubes run in the flow direction, so this one goes from ${Bn.label} to ${A.label}.`; $("dg-applymsg").className = "formmsg"; }
   }
+  // tubes that point the wrong way: into a source, or out of an instrument into something that isn't one
+  function backwardEdges(g) {
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    return g.edges.filter((e) => { const f = byId.get(e.from), t = byId.get(e.to); return f && t && (t.type === "source" || (ENDS.includes(f.type) && !ENDS.includes(t.type) && f.type !== "source")); });
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target && ev.target.closest && ev.target.closest("[data-flip]"); if (!b) return;
+    const e = st.graph.edges.find((x) => x.id === b.dataset.flip); if (!e) return;
+    [e.from, e.to] = [e.to, e.from]; changed(true);
+  });
   document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Apply to setup or Run simulation."; } });
   function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
   function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
