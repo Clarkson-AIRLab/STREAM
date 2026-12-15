@@ -559,6 +559,13 @@
         edges = opsEdges(o);     // calibration-equivalent sizes, as the instrument reports them
         if (cfg.growth === "kappa" && o.rh > 0) edges = edges.map((e) => { let dd = e; for (let it = 0; it < 20; it++) dd = e / growthFactor(dd, p.kappa, o.rh, g.T); return dd; });
       }
+      // optionally combine every n channels into one (coarser reported bins)
+      const n = Math.max(1, o.merge || 1);
+      if (n > 1) {
+        const cc = [], ee = [edges[0]];
+        for (let c = 0; c < counts.length; c += n) { let s2 = 0; for (let k = c; k < Math.min(c + n, counts.length); k++) s2 += counts[k]; cc.push(s2); ee.push(edges[Math.min(c + n, counts.length)]); }
+        counts = cc; edges = ee;
+      }
       const out = { d: [], y: [], lo: [], hi: [], edges };
       for (let c = 0; c < counts.length; c++) {
         const lo = edges[c], hi = edges[c + 1];

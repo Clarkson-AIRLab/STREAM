@@ -82,3 +82,15 @@ console.log("OK");
   if (worst > 3) { console.error("FAIL: digital UHSAS diameters"); process.exit(1); }
 }
 console.log("OK");
+
+// Digital Grimm 11-D of Lewis et al. (2026): geometric diameters at optical diameter 900 nm
+{
+  const inst = { key: "grimm-lewis", wl: [[683e-9, 1]], ranges: [[30, 150]] };
+  const sig = (D, m) => S.opticalSignal(inst, D * 1e-9, m, 0);
+  const Dg = (m) => { const t = sig(900, 1.585); let lo = 900, hi = 1600; for (let k = 0; k < 60; k++) { const md = 0.5 * (lo + hi); if (sig(md, m) < t) lo = md; else hi = md; } return 0.5 * (lo + hi); };
+  const ref = [[1.40, 1120], [1.45, 1053], [1.50, 1000]];
+  let worst = 0; ref.forEach(([m, D]) => { worst = Math.max(worst, Math.abs(Dg(m) / D - 1)); });
+  console.log(`Lewis et al. (2026) digital Grimm, geometric diameters at optical 900 nm: largest difference ${(worst * 100).toFixed(1)}%`);
+  if (worst > 0.01) { console.error("FAIL: digital Grimm diameters"); process.exit(1); }
+}
+console.log("OK");

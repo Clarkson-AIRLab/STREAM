@@ -155,6 +155,7 @@
   //   dmin_nm, dmax_nm, channels   reported size range and number of channels (log-spaced edges)
   //   sig        spread of the pulse height for one particle size, as a natural-log standard deviation
   //   flow_lpm   sample flow through the sensing volume; sample_s: averaging time per distribution
+//   (block setting "merge": report every n channels combined, as when coarsening the bins)
   // STREAM computes the light each particle scatters into the collection angles with Mie theory
   // (full azimuth, unpolarized light), sets the channel thresholds from calibration particles of the
   // channel-edge sizes, and sorts particles of the aerosol's own refractive index into those channels.
@@ -170,6 +171,12 @@
       notes: "Portable (formerly Printed) Optical Particle Spectrometer, developed at NOAA CSL. 405 nm diode laser; spherical mirror collects 38–142°. Nominal flow 3 cm³/s (1–5 cm³/s). Pulse-height spread about 7% at 510 nm PSL. Mie resonances above about 600 nm make sizing sensitive to refractive index.",
       sources: [{ t: "Gao et al. (2016), Aerosol Sci. Technol. 50, 88–99", u: "https://doi.org/10.1080/02786826.2015.1131809" },
         { t: "Mei et al. (2020), Performance assessment of POPS, Sensors 20, 6294", u: "https://www.mdpi.com/1424-8220/20/21/6294/htm" }] },
+    { id: "grimm-11d", maker: "GRIMM (Durag)", model: "11-D", status: "current", wl_nm: 683, angles: "30-150", cal_n: 1.585,
+      dmin_nm: 253, dmax_nm: 35150, channels: 30, sig: 0.10, flow_lpm: 1.2, sample_s: 6, assumed: ["sig"],
+      notes: "Portable aerosol spectrometer (DustDecoder 11-D). 683 nm laser, light collected at 30–150°, PSL index 1.585 at 683 nm (Miles et al. 2010). 31 size channels from 0.253 to 35.15 µm, equally spaced on a log scale; STREAM uses the 30 closed bins. Its bins are about six times wider than the UHSAS's, which is why the UHSAS modes near 600 and 850 nm do not show in Grimm data (Lewis et al. 2026). STREAM's size grid stops at 20 µm.",
+      sources: [{ t: "Lewis, Gasparik & Uin (2026), AS&T 60, 784–796 (digital Grimm)", u: "https://doi.org/10.1080/02786826.2025.2609928" },
+        { t: "Durag / GRIMM DustDecoder 11-D", u: "https://www.durag.com/en/aerosol-research-and-science-5749.htm" },
+        { t: "GRIMM 11-D and SMPS+C product information (Environmental XPRT)", u: "https://www.environmental-expert.com/products/indoor-wide-range-aerosol-spectrometer-699909" }] },
     { id: "noaa-cmass", maker: "NOAA CSL", model: "CMASS", status: "current", wl_nm: "white", angles: "78-102", cal_n: 1.59,
       dmin_nm: 400, dmax_nm: 40000, channels: 64, sig: 0.15, flow_lpm: 5, sample_s: 10, assumed: ["wl_nm", "angles", "channels", "sig", "flow_lpm"],
       notes: "Coarse-mode aerosol size spectrometer in NOAA's AMP suite: optical sizing with a large sensing volume and a white light source, 400 nm to 40 µm. The optics are not published; STREAM assumes a 90° ± 12° white-light design like Palas instruments. White light smooths the Mie resonances that complicate laser OPCs. STREAM's size grid stops at 20 µm.",
@@ -184,7 +191,7 @@
     const ranges = String(prm.angles || "").split(/[,;]/).map((r) => r.split(/[-–]/).map(parseFloat)).filter((r) => r.length === 2 && r.every(isFinite) && r[1] > r[0] && r[0] >= 0 && r[1] <= 180);
     return { name: name || "OPC", wl: wl.map(([l, w]) => [l * 1e-9, w / wsum]), ranges: ranges.length ? ranges : [[30, 150]], cal: [+prm.cal_n || 1.59, 0],
       dmin: (+prm.dmin_nm || 100) * 1e-9, dmax: (+prm.dmax_nm || 3000) * 1e-9, channels: Math.max(2, Math.min(200, Math.round(+prm.channels || 32))),
-      sig: Math.max(0.005, +prm.sig || 0.08), Q: (+prm.flow_lpm || 0.1) / 60000, t: +prm.sample_s || 10 };
+      sig: Math.max(0.005, +prm.sig || 0.08), Q: (+prm.flow_lpm || 0.1) / 60000, t: +prm.sample_s || 10, merge: Math.max(1, Math.round(+prm.merge || 1)) };
   }
   function opsParams(e) { return { wl_nm: e.wl_nm, angles: e.angles, cal_n: e.cal_n, dmin_nm: e.dmin_nm, dmax_nm: e.dmax_nm, channels: e.channels, sig: e.sig, flow_lpm: e.flow_lpm, sample_s: e.sample_s }; }
 

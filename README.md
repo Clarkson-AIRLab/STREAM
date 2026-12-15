@@ -45,7 +45,7 @@ STREAM brings these developments to users as selectable, referenced models. Once
 | DMA | Triangular (Knutson & Whitby, 1975) or diffusing (Stolzenburg, 1988) transfer function; scanning approximation; diffusion losses |
 | CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 48 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
 | APS | Time-of-flight sizing with density and shape conversion (Stokes regime); counting efficiency |
-| Optical spectrometers (UHSAS, POPS, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index |
+| Optical spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index; optional merging of channels. UHSAS and Grimm checked against Lewis et al. (2026) and Ernie Lewis's Mie routines |
 
 Planned: full scanning DMA transfer functions (Dubey & Dhaniyala, 2008, 2011), integrated DMA–CPC response (Mai et al., 2018), non-Stokes APS correction, optical particle counters, low-cost sensors, and composition instruments including aerosol mass spectrometer lens transmission and collection efficiency.
 
@@ -97,7 +97,7 @@ To work on the code:
 
 ## Recent updates
 
-- **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, CMASS) with Mie scattering and a refractive-index setting for the aerosol
+- **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) with Mie scattering and a refractive-index setting for the aerosol
 - **Dec 2026** — Instrument catalog with 48 CPC models and the MSP WPS template; save your own models; invert measured scans and compare with reference distributions
 - **Nov 2026** — Trajectory-based scanning DMA transfer function
 - **Oct 2026** — Download probe signals and transfer functions as CSV; upload measured data and transfer functions for comparison

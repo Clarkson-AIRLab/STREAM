@@ -70,7 +70,7 @@
     opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     ops: { label: "Optical spectrometer", sim: "yes", params: [Object.assign(P("model", "Model", "", "", "model"), { mtype: "ops" }), P("wl_nm", "Light, nm or white", "", "633", "text"), P("angles", "Collection angles", "°", "30-150", "text"),
       P("cal_n", "Calibration index", "", 1.59), P("dmin_nm", "Smallest size", "nm", 100), P("dmax_nm", "Largest size", "nm", 3000), P("channels", "Channels", "", 32), P("sig", "Pulse spread σ (ln)", "", 0.08),
-      P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10)] },
+      P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10), P("merge", "Merge every n channels", "", 1)] },
     aps: { label: "APS", sim: "yes", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("sample_s", "Sample time", "s", 20), P("d50_lo_um", "Lower d50", "µm", 0.6), P("cut_um", "Inlet cut", "µm", 15), P("res", "Resolution σg", "", 1.05)] },
     electrometer: { label: "Electrometer", sim: "no", params: [] },
     filter: { label: "Filter", sim: "no", params: [] },
