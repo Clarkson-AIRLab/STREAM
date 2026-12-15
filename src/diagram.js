@@ -361,11 +361,19 @@
   }
   // in the compact view the drawing is fitted to the blocks; the detailed view keeps the full canvas
   function fitView() {
-    if (!document.body.classList.contains("compact")) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
+    if (!document.body.classList.contains("compact")) { svg.style.width = svg.style.height = ""; svg.setAttribute("viewBox", "0 0 960 420"); return; }
     if (drag && drag.kind === "move") return;
     const ns = st.graph.nodes; if (!ns.length) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
-    let x0 = Math.min(...ns.map((n) => n.x)) - 30, y0 = Math.min(...ns.map((n) => n.y)) - 30, x1 = Math.max(...ns.map((n) => n.x + NW)) + 40, y1 = Math.max(...ns.map((n) => n.y + NH)) + 30;
-    const minW = 520, minH = 200; if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; } if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    let x0 = Math.min(...ns.map((n) => n.x)) - NW / 2 - 24, y0 = Math.min(...ns.map((n) => n.y)) - NH / 2 - 26, x1 = Math.max(...ns.map((n) => n.x)) + NW / 2 + 30, y1 = Math.max(...ns.map((n) => n.y)) + NH / 2 + 22;
+    // never magnify the blocks past ~1.5× the page's text size: a small setup stays centred instead of ballooning
+    // and never shrink them below ~0.75× it: a big setup scrolls inside the canvas instead of turning unreadable
+    const t = window.streamTextScale ? window.streamTextScale() : 1, k = t * 1.5, box = svg.parentElement.getBoundingClientRect();
+    const r = { width: box.width - 2, height: box.height - 2 };
+    const minW = Math.max(520, r.width > 50 ? r.width / k : 0), minH = Math.max(200, r.height > 50 ? r.height / k : 0);
+    if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; } if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    const sc = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)), lo = 0.75 * t;
+    if (r.width > 50 && r.height > 50 && sc < lo) { svg.style.width = Math.round((x1 - x0) * lo) + "px"; svg.style.height = Math.round((y1 - y0) * lo) + "px"; }
+    else { svg.style.width = ""; svg.style.height = ""; }
     svg.setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(x1 - x0)} ${Math.round(y1 - y0)}`);
   }
   window.addEventListener("stream:layout", () => { if (st.graph) render(); });

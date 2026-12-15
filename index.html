@@ -45,7 +45,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-body { background: var(--bg); color: var(--ink); font: 400 14px/1.5 var(--f-body); }
+body { background: var(--bg); color: var(--ink); font: 400 0.875rem/1.5 var(--f-body); }
 .wrap { grid-template-columns: minmax(0, 1fr); max-width: 1280px; margin: 0 auto; padding-inline: 20px; padding-block: 20px 48px; display: grid; gap: 28px; }
 h1, h2, h3 { font-family: var(--f-display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: 0.005em; }
 h1 { font-size: 1.9rem; line-height: 1.1; }
@@ -117,7 +117,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .legend i.fill { height: 10px; border: 0; border-radius: 2px; opacity: 0.35; }
 .chart { position: relative; width: 100%; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-.chart text { font-family: var(--f-mono); font-size: 10.5px; fill: var(--ink-3); }
+.chart text { font-family: var(--f-mono); font-size: 12.5px; fill: var(--ink-3); }
 .chart .grid { stroke: var(--rule-2); stroke-width: 1; }
 .chart .axis { stroke: var(--rule); stroke-width: 1; }
 .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 8px; font: 400 0.74rem/1.45 var(--f-mono); color: var(--ink); box-shadow: 0 4px 14px rgba(0,0,0,0.12); white-space: nowrap; z-index: 2; }
@@ -146,6 +146,8 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
 /* one-screen workspace (compact view, laptop-sized windows and up): diagram and its panel on top,
    results below, each part scrolling inside its own box */
 @media (min-width: 1000px) and (min-height: 560px) {
+  /* on big windows (or a zoomed-out browser) the whole workspace scales up with the window, up to 1.5× */
+  html:has(body.compact) { font-size: clamp(16px, min(1.05vw, 1.9vh), 24px); }
   body.compact .wrap { max-width: none; padding: 6px 14px 12px; gap: 8px; }
   /* the page header's buttons ride in the navigation bar; the title is already there */
   body.compact { position: relative; }
@@ -169,7 +171,7 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact #results > .sec-head .eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   body.compact #c1card { gap: 2px; }
   body.compact #c1card .legend { gap: 2px 10px; }
-  body.compact .ws { display: grid; grid-template-rows: minmax(0, 50fr) auto minmax(0, 50fr); gap: 6px; height: var(--wsh, calc(100vh - 110px)); min-height: 520px; }
+  body.compact .ws { display: grid; grid-template-rows: minmax(0, 54fr) auto minmax(0, 46fr); gap: 6px; height: var(--wsh, calc(100vh - 110px)); min-height: 520px; }
   body.compact .ws > .sec { padding: 0; min-height: 0; }
   body.compact .card { padding: 8px 10px; gap: 6px; }
   body.compact .sec-head h2 { font-size: 1rem; }
@@ -178,10 +180,10 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact #diagram { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; }
   body.compact #diagram > .sec-head { flex-wrap: nowrap; gap: 10px; }
   body.compact #diagram > .dg-pop, body.compact #diagram > .dg-work { grid-column: 1 / -1; }
-  body.compact #diagram > .dg-work { height: 100%; min-height: 0; align-items: stretch; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 8px; }
+  body.compact #diagram > .dg-work { height: 100%; min-height: 0; align-items: stretch; grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem); gap: 8px; }
   body.compact .dg-canvas-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   body.compact .dg-toolbar { flex: 0 0 auto; gap: 4px 8px; }
-  body.compact .dg-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  body.compact .dg-scroll { flex: 1 1 0; min-height: 0; overflow: auto; }
   body.compact #dg-svg { min-width: 0; width: 100%; height: 100%; }
   body.compact .dg-path { flex: 0 0 auto; max-height: 3em; overflow: auto; font-size: 0.72rem; gap: 1px; }
   body.compact #dg-summary { display: none; }
@@ -313,7 +315,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 #dg-svg .edge.onpath { stroke: var(--accent); stroke-width: 2.5; }
 #dg-svg .edge.sel { stroke: var(--s-a); stroke-width: 3; }
 #dg-svg .edgehit { stroke: transparent; stroke-width: 14; fill: none; cursor: pointer; }
-#dg-svg .elabel { font: 400 10px var(--f-mono); fill: var(--ink-2); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+#dg-svg .elabel { font: 400 11px var(--f-mono); fill: var(--ink-2); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 #dg-svg .node rect.box { fill: var(--panel); stroke: var(--rule); stroke-width: 1.25; }
 #dg-svg .node.onpath rect.box { stroke: var(--accent); stroke-width: 1.75; }
 #dg-svg .node.sel rect.box { stroke: var(--s-a); stroke-width: 2.5; }
@@ -2633,21 +2635,24 @@ window.STREAM_SITE = {
     .map((c) => ["user:" + c.id, (c.name || "Untitled") + (state.reviews[c.id] ? "" : " · unreviewed"), []]);
 
   // what an inversion assumes, model by model, next to Truth
-  const AFFECTS = { growth: "all", shape: "SMPS, APS", slip: "SMPS, APS", line_diff: "all", line_settle: "all", line_bend: "all", impactor: "all",
-    charging: "SMPS", charges: "SMPS", dma_tf: "SMPS", dma_loss: "SMPS", scanning: "SMPS", cpc_eff: "SMPS", cpc_response: "SMPS", aps_conv: "APS", aps_eff: "APS", ops_ri: "optical" };
-  function showInversion(c) {
+  const AFFECTS = { growth: "all", shape: "smps aps", slip: "smps aps", line_diff: "all", line_settle: "all", line_bend: "all", impactor: "all",
+    charging: "smps", charges: "smps", dma_tf: "smps", dma_loss: "smps", scanning: "smps", cpc_eff: "smps", cpc_response: "smps", aps_conv: "aps", aps_eff: "aps", ops_ri: "ops" };
+  const INST_NAME = { smps: "SMPS", aps: "APS", ops: "optical spectrometer" };
+  function showInversion(c, inst, name) {
     const col = COLS.find((x) => x.id === c); if (!col) return;
     const label = (comp, v) => { const o = comp.opts.concat(comp.custom ? userOpts(comp.custom) : []).find((x) => x[0] === v); return o ? o[1] : v; };
-    const rows = COMPONENTS.map((comp) => { const v = state.cfg[c][comp.key], t = state.cfg.truth[comp.key], d = v !== t;
-      return { d, html: `<tr><td>${esc(comp.label)}<small>${esc(comp.sub || "")} · affects ${AFFECTS[comp.key] || "all"}</small></td><td class="${d ? "diff" : ""}">${esc(label(comp, v))}</td><td>${esc(label(comp, t))}</td></tr>` }; });
+    const comps = COMPONENTS.filter((comp) => !inst || AFFECTS[comp.key] === "all" || (AFFECTS[comp.key] || "").split(" ").includes(inst));
+    const who = name || INST_NAME[inst] || "";
+    const rows = comps.map((comp) => { const v = state.cfg[c][comp.key], t = state.cfg.truth[comp.key], d = v !== t;
+      return { d, html: `<tr><td>${esc(comp.label)}<small>${esc(comp.sub || "")}${AFFECTS[comp.key] === "all" ? " · sampling line, every instrument" : ""}</small></td><td class="${d ? "diff" : ""}">${esc(label(comp, v))}</td><td>${esc(label(comp, t))}</td></tr>` }; });
     const nd = rows.filter((r) => r.d).length;
-    $("inv-h").textContent = `Inversion ${c}`;
-    $("inv-intro").textContent = `STREAM simulates what each instrument records using the Truth models, then turns that signal back into a size distribution using inversion ${c}'s models. `
+    $("inv-h").textContent = who ? `${who}: inversion ${c}` : `Inversion ${c}`;
+    $("inv-intro").textContent = (who ? `STREAM simulates what the ${who} records using the Truth models, then turns that signal back into a size distribution using inversion ${c}'s models. These are the ${rows.length} models that matter for the ${who}. ` : `STREAM simulates what each instrument records using the Truth models, then turns that signal back into a size distribution using inversion ${c}'s models. `)
       + (nd ? `${nd} of ${rows.length} models differ from Truth (highlighted); the gap between this inversion and Truth comes from those choices.` : `All ${rows.length} models are the same as Truth, so this inversion recovers the input apart from counting noise and the instrument's resolution.`);
     $("invTable").innerHTML = `<thead><tr><th>Model</th><th>Inversion ${c}</th><th>Truth (generates the data)</th></tr></thead><tbody>${rows.filter((r) => r.d).concat(rows.filter((r) => !r.d)).map((r) => r.html).join("")}</tbody>`;
     const dlg = $("invDlg"); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
   }
-  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-inv]"); if (b) showInversion(b.dataset.inv); });
+  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-inv]"); if (b) showInversion(b.dataset.inv, b.dataset.inst || "", b.dataset.name || ""); });
   $("invClose").addEventListener("click", () => $("invDlg").close());
   $("invEdit").addEventListener("click", () => $("invDlg").close());
   function renderLedger() {
@@ -2846,11 +2851,16 @@ window.STREAM_SITE = {
   }
   const fmt = (v) => v >= 10000 ? (v / 1000).toFixed(0) + "k" : v >= 1000 ? (v / 1000).toFixed(1).replace(/\.0$/, "") + "k" : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2);
 
+  function textScale() { return (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16; }
+  window.streamTextScale = textScale;
   function drawChart(host, spec) {
     // in the one-screen workspace a chart takes the proportions of its box; elsewhere 560 × 300
-    const H = 300, box = document.body.classList.contains("compact") && host.closest(".ws") ? host.getBoundingClientRect() : null;
-    const W = box && box.width > 50 && box.height > 50 ? Math.round(Math.min(1100, Math.max(380, H * box.width / box.height))) : 560;
-    const m = { l: 46, r: 12, t: 10, b: 36 };
+    // drawn at the box's real size, in units of the page's text scale, so chart text matches the page text
+    const box = document.body.classList.contains("compact") && host.closest(".ws") ? host.getBoundingClientRect() : null;
+    const fit = box && box.width > 50 && box.height > 50, k = textScale();
+    const H = fit ? Math.round(Math.max(180, box.height / k)) : 300;
+    const W = fit ? Math.round(Math.max(380, box.width / k)) : 560;
+    const m = { l: 54, r: 14, t: 10, b: 42 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const [x0, x1] = spec.x.domain, [y0, y1] = spec.y.domain;
     const sx = spec.x.log ? (v) => m.l + (Math.log10(v) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0)) * pw : (v) => m.l + (v - x0) / (x1 - x0) * pw;
@@ -2892,7 +2902,7 @@ window.STREAM_SITE = {
 
   function legend(el, items) {
     el.innerHTML = items.map((i) => { const body = `<i class="${i.cls || ""}" style="${i.cls === "fill" ? "background:" : "border-color:"}${i.color}"></i>${i.name}`;
-      return i.inv ? `<button type="button" class="lginv" data-inv="${i.inv}" title="What inversion ${i.inv} assumes">${body}</button>` : `<span>${body}</span>`; }).join("");
+      return i.inv ? `<button type="button" class="lginv" data-inv="${i.inv}" data-inst="${i.inst || ""}" data-name="${esc(i.insts || "")}" title="What inversion ${i.inv} assumes">${body}</button>` : `<span>${body}</span>`; }).join("");
   }
 
   // ------------------------------------------------------------ compare two instruments
@@ -3027,11 +3037,11 @@ window.STREAM_SITE = {
     // what A and B assume, in words: "same models as Truth" or how many models differ
     const how = (c) => { const k = Object.keys(state.cfg.truth).filter((m) => state.cfg[c][m] !== state.cfg.truth[m]).length; return k ? `${k} simpler model${k === 1 ? "" : "s"}` : "same models as Truth"; };
     const hA = how("A"), hB = how("B");
-    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { inv: "A", name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
+    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { inv: "A", inst: "smps", name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", inst: "smps", name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
     const lg = smpsOff ? lg0.slice(0, 1) : lg0;
     if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
-    if (opsR.length) lg.push({ inv: "A", name: `${opsR.map((o) => o.name).join(", ")}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", name: `${opsR.map((o) => o.name).join(", ")}: inversion B (${hB})`, color: "var(--s-b)" });
-    if (aps) lg.push({ inv: "A", name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
+    if (opsR.length) lg.push({ inv: "A", inst: "ops", insts: opsR.map((o) => o.name).join(", "), name: `${opsR.map((o) => o.name).join(", ")}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", inst: "ops", insts: opsR.map((o) => o.name).join(", "), name: `${opsR.map((o) => o.name).join(", ")}: inversion B (${hB})`, color: "var(--s-b)" });
+    if (aps) lg.push({ inv: "A", inst: "aps", name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", inst: "aps", name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
     legend($("lg1"), lg);
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
     const series = [
@@ -3093,8 +3103,8 @@ window.STREAM_SITE = {
     const cell = (v, ref) => { const pct = ref ? (v - ref) / ref * 100 : 0; return `<td class="num">${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(2)}${ref != null ? `<div class="delta">${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%</div>` : ""}</td>`; };
     let html = smpsOff ? "" : `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
       <tr><td><span class="sw2" style="background:var(--s-truth)"></span>${meas ? "Setup aerosol (simulation input), within scan range" : "Truth, dry, within scan range"}</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
-      <tr><td><span class="sw2" style="background:var(--s-a)"></span><button type="button" class="lnk" data-inv="A">Inversion A</button></td>${cell(mA.tot, tA.tot)}${cell(mA.small, tA.small)}${cell(mA.large, tA.large)}<td class="num">${chi(r.invA.fit).toFixed(2)}</td></tr>
-      <tr><td><span class="sw2" style="background:var(--s-b)"></span><button type="button" class="lnk" data-inv="B">Inversion B</button></td>${cell(mB.tot, tB.tot)}${cell(mB.small, tB.small)}${cell(mB.large, tB.large)}<td class="num">${chi(r.invB.fit).toFixed(2)}</td></tr></tbody>`;
+      <tr><td><span class="sw2" style="background:var(--s-a)"></span><button type="button" class="lnk" data-inv="A" data-inst="smps">Inversion A</button></td>${cell(mA.tot, tA.tot)}${cell(mA.small, tA.small)}${cell(mA.large, tA.large)}<td class="num">${chi(r.invA.fit).toFixed(2)}</td></tr>
+      <tr><td><span class="sw2" style="background:var(--s-b)"></span><button type="button" class="lnk" data-inv="B" data-inst="smps">Inversion B</button></td>${cell(mB.tot, tB.tot)}${cell(mB.small, tB.small)}${cell(mB.large, tB.large)}<td class="num">${chi(r.invB.fit).toFixed(2)}</td></tr></tbody>`;
     if (r.aps) {
       const band = (o, a, b) => { let s = 0; for (let i = 0; i < o.d.length - 1; i++) { const dm = Math.sqrt(o.d[i] * o.d[i + 1]); if (dm >= a && dm <= b) s += 0.5 * (o.y[i] + o.y[i + 1]) * Math.log(o.d[i + 1] / o.d[i]); } return s; };
       const dg = []; for (let k = 0; k <= 200; k++) dg.push(1e-6 * Math.pow(10, k / 200));
@@ -3107,8 +3117,8 @@ window.STREAM_SITE = {
       const apsTot = r.aps.counts.reduce((a, b) => a + b, 0);
       html += `<thead><tr><th>APS · ${Math.round(apsTot).toLocaleString()} counts</th><th class="num">N, 1–10 µm, cm⁻³</th><th class="num">Median diameter, 1–10 µm</th><th></th><th></th></tr></thead><tbody>
         <tr><td><span class="sw2" style="background:var(--s-truth)"></span>Truth, dry</td>${cell(N1)}<td class="num">${isFinite(peak(tr)) ? peak(tr).toFixed(2) : "—"}</td><td></td><td></td></tr>
-        <tr><td><span class="sw2" style="background:var(--s-a)"></span><button type="button" class="lnk" data-inv="A">APS, inversion A (${how("A")})</button></td>${cell(NA, N1)}<td class="num">${isFinite(peak(r.aps.A)) ? peak(r.aps.A).toFixed(2) : "—"}</td><td></td><td></td></tr>
-        <tr><td><span class="sw2" style="background:var(--s-b)"></span><button type="button" class="lnk" data-inv="B">APS, inversion B (${how("B")})</button></td>${cell(NB, N1)}<td class="num">${isFinite(peak(r.aps.B)) ? peak(r.aps.B).toFixed(2) : "—"}</td><td></td><td></td></tr></tbody>`;
+        <tr><td><span class="sw2" style="background:var(--s-a)"></span><button type="button" class="lnk" data-inv="A" data-inst="aps">APS, inversion A (${how("A")})</button></td>${cell(NA, N1)}<td class="num">${isFinite(peak(r.aps.A)) ? peak(r.aps.A).toFixed(2) : "—"}</td><td></td><td></td></tr>
+        <tr><td><span class="sw2" style="background:var(--s-b)"></span><button type="button" class="lnk" data-inv="B" data-inst="aps">APS, inversion B (${how("B")})</button></td>${cell(NB, N1)}<td class="num">${isFinite(peak(r.aps.B)) ? peak(r.aps.B).toFixed(2) : "—"}</td><td></td><td></td></tr></tbody>`;
     }
     if (r.ops && r.ops.length) {
       // number within each instrument's reported range, from bin totals (y · ln(hi/lo))
@@ -3122,7 +3132,7 @@ window.STREAM_SITE = {
         const fmtD = (v) => (v >= 1e-6 ? +(v * 1e6).toFixed(1) + " µm" : Math.round(v * 1e9) + " nm"), rng = `${fmtD(a)}–${fmtD(b)}`;
         const cnt = Math.round(o.counts.reduce((x, y) => x + y, 0));
         html += `<tr><td><span class="sw2" style="background:var(--s-truth)"></span>${esc(o.name)} · truth, dry · ${cnt.toLocaleString()} counts</td>${cell(N0)}<td class="num">${rng}</td><td></td><td></td></tr>
-          ${[["A", "var(--s-a)"], ["B", "var(--s-b)"]].map(([k, col]) => { const v = binN(o[k], a, b); return `<tr><td><span class="sw2" style="background:${col}"></span><button type="button" class="lnk" data-inv="${k}">${esc(o.name)}, inversion ${k}</button></td>${v.hi > v.lo ? cell(v.n * N0 / truthN(v.lo, v.hi), N0) : cell(NaN)}<td></td><td></td><td></td></tr>`; }).join("")}`;
+          ${[["A", "var(--s-a)"], ["B", "var(--s-b)"]].map(([k, col]) => { const v = binN(o[k], a, b); return `<tr><td><span class="sw2" style="background:${col}"></span><button type="button" class="lnk" data-inv="${k}" data-inst="ops" data-name="${esc(o.name)}">${esc(o.name)}, inversion ${k}</button></td>${v.hi > v.lo ? cell(v.n * N0 / truthN(v.lo, v.hi), N0) : cell(NaN)}<td></td><td></td><td></td></tr>`; }).join("")}`;
       });
       html += `</tbody>`;
     }
@@ -3932,11 +3942,19 @@ window.STREAM_SITE = {
   }
   // in the compact view the drawing is fitted to the blocks; the detailed view keeps the full canvas
   function fitView() {
-    if (!document.body.classList.contains("compact")) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
+    if (!document.body.classList.contains("compact")) { svg.style.width = svg.style.height = ""; svg.setAttribute("viewBox", "0 0 960 420"); return; }
     if (drag && drag.kind === "move") return;
     const ns = st.graph.nodes; if (!ns.length) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
-    let x0 = Math.min(...ns.map((n) => n.x)) - 30, y0 = Math.min(...ns.map((n) => n.y)) - 30, x1 = Math.max(...ns.map((n) => n.x + NW)) + 40, y1 = Math.max(...ns.map((n) => n.y + NH)) + 30;
-    const minW = 520, minH = 200; if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; } if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    let x0 = Math.min(...ns.map((n) => n.x)) - NW / 2 - 24, y0 = Math.min(...ns.map((n) => n.y)) - NH / 2 - 26, x1 = Math.max(...ns.map((n) => n.x)) + NW / 2 + 30, y1 = Math.max(...ns.map((n) => n.y)) + NH / 2 + 22;
+    // never magnify the blocks past ~1.5× the page's text size: a small setup stays centred instead of ballooning
+    // and never shrink them below ~0.75× it: a big setup scrolls inside the canvas instead of turning unreadable
+    const t = window.streamTextScale ? window.streamTextScale() : 1, k = t * 1.5, box = svg.parentElement.getBoundingClientRect();
+    const r = { width: box.width - 2, height: box.height - 2 };
+    const minW = Math.max(520, r.width > 50 ? r.width / k : 0), minH = Math.max(200, r.height > 50 ? r.height / k : 0);
+    if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; } if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    const sc = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)), lo = 0.75 * t;
+    if (r.width > 50 && r.height > 50 && sc < lo) { svg.style.width = Math.round((x1 - x0) * lo) + "px"; svg.style.height = Math.round((y1 - y0) * lo) + "px"; }
+    else { svg.style.width = ""; svg.style.height = ""; }
     svg.setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(x1 - x0)} ${Math.round(y1 - y0)}`);
   }
   window.addEventListener("stream:layout", () => { if (st.graph) render(); });
