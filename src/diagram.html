@@ -27,6 +27,9 @@
           <label class="chk">Add <select id="dg-add" aria-label="Add a component"></select></label>
           <button type="button" class="small" id="dg-addbtn">Add</button>
           <button type="button" class="small" id="dg-layout">Tidy layout</button>
+          <button type="button" class="small" id="dg-tube" aria-pressed="false" title="Click the block the tube starts from, then the block it goes to">Draw tubing</button>
+          <span class="dg-units" role="group" aria-label="Units">Units
+            <select id="dg-u-len" aria-label="Length unit"></select><select id="dg-u-dia" aria-label="Tube diameter unit"></select><select id="dg-u-flow" aria-label="Flow unit"></select></span>
           <button type="button" class="small" id="dg-new" title="Clear the diagram and start again from an aerosol source">Start a new setup</button>
           <label class="chk" id="dg-trace-wrap" hidden><input type="checkbox" id="dg-trace"> Show schematic behind</label>
           <span class="dg-hint" data-detail>Drag blocks to move. Drag from the dot on a block's right edge to another block to connect them. One block can feed several instruments: drag from its dot again for each.</span>

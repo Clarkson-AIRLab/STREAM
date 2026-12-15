@@ -294,6 +294,18 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 .dg-mopts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
 .dg-mopts .fl input, .dg-mopts .fl select { width: 100%; }
 
+.dg-units { display: inline-flex; gap: 4px; align-items: center; font-size: 0.8rem; color: var(--ink-3); }
+.dg-units select { font-size: 0.8rem; padding: 2px 4px; }
+#dg-svg.drawing, #dg-svg.drawing .node { cursor: crosshair; }
+#dg-svg .edge.flowwarn { stroke: var(--warn, #b45309); stroke-width: 2.4; }
+#dg-svg .edge.nonconductive { stroke-dasharray: 6 4; }
+#dg-svg .node.flowwarn .box { stroke: var(--warn, #b45309); stroke-width: 2; }
+#dg-svg .node.tubefrom .box { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 4 3; }
+#dg-tube[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dgi-flows { border-top: 1px solid var(--rule-2); margin-top: 6px; padding-top: 6px; }
+.dgi-flows h4 { margin: 0 0 4px; font-size: 0.82rem; }
+.dg-path .warn.flow { color: var(--warn, #b45309); }
+
 </style>
 
 <div class="wrap">
@@ -370,6 +382,9 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
           <label class="chk">Add <select id="dg-add" aria-label="Add a component"></select></label>
           <button type="button" class="small" id="dg-addbtn">Add</button>
           <button type="button" class="small" id="dg-layout">Tidy layout</button>
+          <button type="button" class="small" id="dg-tube" aria-pressed="false" title="Click the block the tube starts from, then the block it goes to">Draw tubing</button>
+          <span class="dg-units" role="group" aria-label="Units">Units
+            <select id="dg-u-len" aria-label="Length unit"></select><select id="dg-u-dia" aria-label="Tube diameter unit"></select><select id="dg-u-flow" aria-label="Flow unit"></select></span>
           <button type="button" class="small" id="dg-new" title="Clear the diagram and start again from an aerosol source">Start a new setup</button>
           <label class="chk" id="dg-trace-wrap" hidden><input type="checkbox" id="dg-trace"> Show schematic behind</label>
           <span class="dg-hint" data-detail>Drag blocks to move. Drag from the dot on a block's right edge to another block to connect them. One block can feed several instruments: drag from its dot again for each.</span>
@@ -591,7 +606,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <label class="chk"><input type="checkbox" id="logy"> Log scale (always on when an APS is in the setup)</label>
         <div class="chart" id="c1"></div>
       </div>
-      <div class="card">
+      <div class="card" id="c2card">
         <div><h3>Raw CPC counts during the scan</h3><p class="delta" id="c2sub">Counts per bin; shaded part comes from multiply charged particles</p></div>
         <div class="legend" id="lg2"></div>
         <div class="chart" id="c2"></div>
@@ -1237,7 +1252,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         { k: "dr", type: "dryer", label: "Dryer", x: 230, y: 200, params: { rh_out_pct: 10, length_m: 0.6 } },
         { k: "sp", type: "splitter", label: "Flow splitter", x: 380, y: 200 },
         { k: "n", type: "neutralizer", label: "Neutralizer", x: 540, y: 60 },
-        { k: "d", type: "dma", label: "DMA (long)", x: 700, y: 60 },
+        { k: "d", type: "dma", label: "DMA (long)", x: 700, y: 60, params: { sheath_lpm: 10, aerosol_lpm: 1 } },
         { k: "c", type: "cpc", label: "CPC 3750", x: 860, y: 60, model: "tsi-3750" },
         { k: "u", type: "ops", label: "UHSAS", x: 600, y: 160, model: "dmt-uhsas" },
         { k: "p", type: "ops", label: "POPS", x: 600, y: 250, model: "handix-pops" },
@@ -2624,8 +2639,8 @@ window.STREAM_SITE = {
     const opsEntry = $("opsOn").checked && CATL ? CATL.ops.find((m) => m.id === $("opsModel").value) : null;
     if (state.diagram) {
       const D = state.diagram;
-      p.segments = D.smps.segments; p.rh_inst = D.smps.rh == null ? p.rh_src : D.smps.rh; p.dil = D.smps.dil;
-      if (D.smps.impactorQ) p.impactor_Q = D.smps.impactorQ;
+      if (D.smps) { p.segments = D.smps.segments; p.rh_inst = D.smps.rh == null ? p.rh_src : D.smps.rh; p.dil = D.smps.dil;
+        if (D.smps.impactorQ) p.impactor_Q = D.smps.impactorQ; }
       if (apsBase && D.aps) aps = Object.assign({}, apsBase, { segments: D.aps.segments, rh: D.aps.rh == null ? p.rh_src : D.aps.rh, dil: D.aps.dil });
       if (CATL) ops = (D.ops || []).map((o) => {
         const j2 = Object.assign(CATL.opsJob(o.params, o.label), { segments: o.segments, rh: o.rh == null ? p.rh_src : o.rh, dil: o.dil });
@@ -2679,7 +2694,7 @@ window.STREAM_SITE = {
     if (!state.diagram) { n.hidden = true; return; }
     const D = state.diagram;
     n.hidden = false;
-    n.textContent = `Tubing, dryers and dilution come from the diagram: ${D.smps.segments.length} tube segment${D.smps.segments.length === 1 ? "" : "s"} to the DMA${D.aps ? ` and ${D.aps.segments.length} to the APS` : ""}${D.ops && D.ops.length ? `, plus ${D.ops.length} optical spectrometer${D.ops.length === 1 ? "" : "s"}` : ""}. The sampling-line fields show an equivalent single tube. Editing them switches back to the fields.`;
+    n.textContent = `Tubing, dryers and dilution come from the diagram: ${D.smps ? `${D.smps.segments.length} tube segment${D.smps.segments.length === 1 ? "" : "s"} to the DMA` : "no DMA–CPC train"}${D.aps ? ` and ${D.aps.segments.length} to the APS` : ""}${D.ops && D.ops.length ? `, plus ${D.ops.length} optical spectrometer${D.ops.length === 1 ? "" : "s"}` : ""}. The sampling-line fields show an equivalent single tube. Editing them switches back to the fields.`;
   }
   $("train").addEventListener("input", dropDiagram);
   $("train").addEventListener("change", dropDiagram);
@@ -2762,14 +2777,17 @@ window.STREAM_SITE = {
     const xmax = aps || opsR.some((o) => o.range[1] > 2.2e-6) ? 20000 : 2000;
     const logy = !!aps || opsR.length > 0 || $("logy").checked;
     const meas = !!r.measured, ref = state.reference;
+    const smpsOff = !!(state.diagram && !state.diagram.smps);       // the diagram has no DMA–CPC train
+    $("c2card").hidden = smpsOff;
     $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol entered in the Setup values for comparison" : "Input aerosol and the two inversions of the same simulated counts";
     $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
-    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
+    const ymax = Math.max(...truthLog, ...(smpsOff ? [] : A.y.concat(B.y)), ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
     const rhInst = job.params.rh_inst != null ? job.params.rh_inst : job.params.rh_src;
     $("impInfo").textContent = r.info.impCut ? `Truth cut: ${Math.round(r.info.impCut * 1e9)} nm aerodynamic = ${Math.round(r.info.impCutGeo * 1e9)} nm dry particle size at this density, shape and RH.` : "No impactor in the Truth model.";
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
-    const lg = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    const lg = smpsOff ? lg0.slice(0, 1) : lg0;
     if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
     if (opsR.length) lg.push({ name: `${opsR.map((o) => o.name).join(", ")}: A (dots)`, color: "var(--s-a)", cls: "dash" }, { name: `${opsR.map((o) => o.name).join(", ")}: B (dots)`, color: "var(--s-b)" });
     if (aps) lg.push({ name: "APS, A (dots)", color: "var(--s-a)", cls: "dash" }, { name: "APS, B (dots)", color: "var(--s-b)" });
@@ -2780,6 +2798,7 @@ window.STREAM_SITE = {
       { name: "SMPS A", x: A.x, y: A.y, color: "var(--s-a)", dash: true, at: (v) => interpLog(A.x, A.y, v) },
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
+    if (smpsOff) series.splice(1, 2);
     opsR.forEach((o) => series.push(
       { name: `${o.name} A`, x: o.A.x, y: o.A.y, color: "var(--s-a)", dash: true, width: 1, markers: o.A.x.length <= 70, at: (v) => interpLog(o.A.x, o.A.y, v) },
       { name: `${o.name} B`, x: o.B.x, y: o.B.y, color: "var(--s-b)", width: 1, markers: o.B.x.length <= 70, at: (v) => interpLog(o.B.x, o.B.y, v) }));
@@ -2791,7 +2810,7 @@ window.STREAM_SITE = {
       label: "Size distribution: truth and inversions",
       x: { domain: [3, xmax], log: true, ticks: xmax > 2000 ? [3, 10, 100, 1000, 10000] : [3, 10, 30, 100, 300, 1000], title: aps || opsR.length ? "Particle diameter, dry (nm)" : "Mobility diameter, dry (nm)", fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
       y: { domain: [ymin, ymax], log: logy, ticks: logy ? decades : niceTicks(0, ymax, 5), title: "dN/dlogDp (cm⁻³)", fmtv: (v) => v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2) },
-      bands: [[3, lo], [hi, Math.min(hi * 1.0001, xmax)]].filter((b) => b[1] > b[0]),
+      bands: smpsOff ? [] : [[3, lo], [hi, Math.min(hi * 1.0001, xmax)]].filter((b) => b[1] > b[0]),
       series,
     });
     const mc = r.mean.map((v, i) => Math.max(v - r.single[i], 0));
@@ -2823,7 +2842,7 @@ window.STREAM_SITE = {
     const tA = metrics(r.invA.dj, r.invA.dj.map(truthAt)), tB = metrics(r.invB.dj, r.invB.dj.map(truthAt));
     const mA = metrics(r.invA.dj, r.invA.x), mB = metrics(r.invB.dj, r.invB.x);
     const cell = (v, ref) => { const pct = ref ? (v - ref) / ref * 100 : 0; return `<td class="num">${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(2)}${ref != null ? `<div class="delta">${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%</div>` : ""}</td>`; };
-    let html = `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
+    let html = smpsOff ? "" : `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
       <tr><td><span class="sw2" style="background:var(--s-truth)"></span>${meas ? "Setup aerosol (simulation input), within scan range" : "Truth, dry, within scan range"}</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-a)"></span>Inversion A</td>${cell(mA.tot, tA.tot)}${cell(mA.small, tA.small)}${cell(mA.large, tA.large)}<td class="num">${chi(r.invA.fit).toFixed(2)}</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-b)"></span>Inversion B</td>${cell(mB.tot, tB.tot)}${cell(mB.small, tB.small)}${cell(mB.large, tB.large)}<td class="num">${chi(r.invB.fit).toFixed(2)}</td></tr></tbody>`;
@@ -3354,7 +3373,7 @@ window.STREAM_SITE = {
     dryer: { label: "Dryer", sim: "yes", params: [P("rh_out_pct", "Outlet RH", "%", 15), P("length_m", "Length", "m", 0.3), P("id_mm", "Flow path ⌀", "mm", 10)] },
     humidifier: { label: "Humidifier", sim: "pass", params: [] },
     mixing_chamber: { label: "Mixing chamber", sim: "pass", params: [] },
-    splitter: { label: "Flow splitter", sim: "pass", params: [] },
+    splitter: { label: "Flow splitter", sim: "pass", params: [P("exhaust", "Exhaust line", "", "yes", "exhaust")] },
     valve: { label: "Valve", sim: "pass", params: [] },
     opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     ops: { label: "Optical spectrometer", sim: "yes", params: [Object.assign(P("model", "Model", "", "", "model"), { mtype: "ops" }), P("wl_nm", "Light, nm or white", "", "633", "text"), P("angles", "Collection angles", "°", "30-150", "text"),
@@ -3384,6 +3403,115 @@ window.STREAM_SITE = {
     { key: "acc", label: "Accessory (splitter, valve, pump…)", types: ["splitter", "valve", "pump", "mfc", "other"] },
   ];
   const catOf = (type) => CATS.find((c) => c.types.includes(type)) || CATS[CATS.length - 1];
+
+  // ------------------------------------------------------------ units shown in the diagram (values are stored in m, mm, L/min)
+  const UNITS = { len: { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 }, dia: { mm: 1, cm: 10, in: 25.4 }, flow: { "L/min": 1, "cm³/s": 0.06, "m³/h": 1000 / 60, cfm: 28.3168 } };
+  const UNIT_KEY = "stream.units.v1";
+  const U = (() => { let u = {}; try { u = JSON.parse(localStorage.getItem(UNIT_KEY) || "{}"); } catch (e) { u = {}; }
+    const out = { len: "m", dia: "mm", flow: "L/min" }; Object.keys(out).forEach((q) => { if (u[q] && UNITS[q][u[q]]) out[q] = u[q]; }); return out; })();
+  // which quantity a stored field holds, from its unit and key
+  const qtyOf = (unit, key) => unit === "L/min" ? "flow" : unit === "m" ? "len" : unit === "mm" && /(^id_|_mm$|nozzle)/.test(key) ? "dia" : null;
+  const sig = (v) => +(+v).toPrecision(5);
+  const toDisp = (v, q) => (v == null || v === "" || !isFinite(+v) || !q ? v : sig(+v / UNITS[q][U[q]]));
+  const fromDisp = (x, q) => (x == null || x === "" || !isFinite(+x) || !q ? x : +x * UNITS[q][U[q]]);
+  const fmtQty = (v, q) => `${toDisp(v, q)} ${U[q]}`;
+
+  // ------------------------------------------------------------ tubing materials
+  const MATERIALS = [
+    ["", "Not set (treated as conductive)", true], ["ss", "Stainless steel", true], ["cu", "Copper", true], ["al", "Aluminium", true], ["csil", "Conductive silicone", true],
+    ["tygon", "Tygon / PVC", false], ["ptfe", "PTFE (Teflon)", false], ["pe", "Polyethylene", false], ["nylon", "Nylon", false], ["glass", "Glass", false],
+  ];
+  const conductive = (m) => { const r = MATERIALS.find((x) => x[0] === (m || "")); return !r || r[2]; };
+  const materialName = (m) => { const r = MATERIALS.find((x) => x[0] === (m || "")); return r ? r[1] : "Not set"; };
+
+  // ------------------------------------------------------------ flows: what each block takes in and gives out
+  // Defaults, each overridable on the block (n.flow = { in, out }, L/min; null = default):
+  //   source        gives its output flow; if not set it supplies whatever downstream draws
+  //   instruments   take a fixed inlet flow (APS 5 L/min total; CPC from its model; optical from its sample flow)
+  //   classifiers   take and give their aerosol flow (sheath and excess flows are internal)
+  //   diluter       gives inlet flow × dilution factor
+  //   splitter      sends each outlet what it draws; with an exhaust line the rest leaves there
+  //   other blocks  pass on what arrives
+  const SINKS = ["cpc", "aps", "ops", "opc", "sensor", "electrometer", "filter", "pump"];
+  const FIXED = ["dma", "aac", "cpma", "apm"];
+  function defaultIn(n) {
+    const p = n.params || {};
+    if (n.type === "aps") return 5;
+    if (n.type === "cpc") { const m = findModel("cpc", p.model); if (!m) return null; return Array.isArray(m.inlet_lpm) ? m.inlet_lpm : (m.inlet_lpm || m.flow_lpm || null); }
+    if (["ops", "opc", "sensor"].includes(n.type)) return +p.flow_lpm || null;
+    if (n.type === "dma" || n.type === "aac") return +p.aerosol_lpm || 0.3;
+    if (n.type === "cpma" || n.type === "apm") return +p.flow_lpm || 0.3;
+    return null;
+  }
+  function flowPlan(g) {
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const ins = (n) => g.edges.filter((e) => e.to === n.id && byId.has(e.from)), outs = (n) => g.edges.filter((e) => e.from === n.id && byId.has(e.to));
+    const fl = (n) => n.flow || {};
+    const isSplit = (n) => n.type === "splitter" || outs(n).length > 1;
+    const exhaust = (n) => n.type === "splitter" && (n.params.exhaust || "yes") === "yes";
+    // what a block draws at its inlet (null = takes whatever arrives); an array means any of these settings
+    const memoD = new Map(), memoS = new Map(), memoE = new Map();
+    function demand(n, seen) {
+      if (memoD.has(n.id)) return memoD.get(n.id);
+      seen = seen || new Set(); if (seen.has(n.id)) return null; seen.add(n.id);
+      let d = fl(n).in != null ? +fl(n).in : defaultIn(n);
+      if (d == null && !SINKS.includes(n.type)) {
+        const kids = outs(n).map((e) => edgeDemand(e, seen));
+        if (kids.length && kids.every((k) => k != null)) { d = kids.reduce((a, k) => a + (Array.isArray(k) ? k[0] : k), 0); if (n.type === "diluter") d = d / Math.max(1, +n.params.factor || 1); }
+      }
+      memoD.set(n.id, d); return d;
+    }
+    function edgeDemand(e, seen) { const to = byId.get(e.to), d = demand(to, seen); if (d == null) return null; const k = ins(to).length || 1; return Array.isArray(d) ? d.map((v) => v / k) : d / k; }
+    // what a block gives at its outlet (null = undetermined: follows what downstream draws)
+    function supplyOut(n, seen) {
+      if (memoS.has(n.id)) return memoS.get(n.id);
+      seen = seen || new Set(); if (seen.has(n.id)) return null; seen.add(n.id);
+      let s;
+      if (fl(n).out != null) s = +fl(n).out;
+      else if (n.type === "source") s = n.params.flow_lpm != null && n.params.flow_lpm !== "" ? +n.params.flow_lpm : null;
+      else if (FIXED.includes(n.type)) s = defaultIn(n);
+      else { const si = supplyIn(n, seen); s = si == null ? null : n.type === "diluter" ? si * Math.max(1, +n.params.factor || 1) : si; }
+      memoS.set(n.id, s); return s;
+    }
+    function supplyIn(n, seen) { const es = ins(n); if (!es.length) return null; let t = 0; for (const e of es) { const v = edgeSupply(e, seen); if (v == null) return null; t += v; } return t; }
+    function edgeSupply(e, seen) {
+      if (memoE.has(e.id)) return memoE.get(e.id);
+      const from = byId.get(e.from), os = outs(from), tot = supplyOut(from, seen);
+      let v;
+      if (tot == null) v = null;
+      else if (os.length === 1 && !exhaust(from)) v = tot;
+      else {
+        const ds = os.map((x) => { const d = edgeDemand(x); return Array.isArray(d) ? d[0] : d; });
+        const sum = ds.reduce((a, d) => a + (d || 0), 0), mine = ds[os.indexOf(e)];
+        if (ds.every((d) => d != null) && sum > 0) v = exhaust(from) && tot >= sum ? mine : tot * mine / sum;
+        else v = tot / os.length;
+      }
+      memoE.set(e.id, v); return v;
+    }
+    // flow in each tube: written on it, else what is supplied, else what is drawn
+    const edgeQ = new Map(), issues = [], info = [];
+    g.edges.forEach((e) => {
+      if (!byId.has(e.from) || !byId.has(e.to)) return;
+      const s = edgeSupply(e), d = edgeDemand(e), dn = Array.isArray(d) ? d[0] : d;
+      edgeQ.set(e.id, +e.flow_lpm || s || dn || null);
+    });
+    g.nodes.forEach((n) => {
+      const es = ins(n); if (!es.length) return;
+      const S = supplyIn(n), Draw = fl(n).in != null ? +fl(n).in : defaultIn(n);
+      if (n.type === "splitter" && exhaust(n) && S != null) {
+        const kids = outs(n).map((e) => { const d = edgeDemand(e); return Array.isArray(d) ? d[0] : d; });
+        if (kids.every((k) => k != null)) { const need = kids.reduce((a, k) => a + k, 0), ex = S - need;
+          if (ex > 0.005) info.push({ node: n.id, text: `${n.label}: ${fmtQty(ex, "flow")} leaves through the exhaust line.` });
+          else if (ex < -Math.max(0.005, 0.02 * need)) issues.push({ node: n.id, edges: es.map((e) => e.id), kind: "short", text: `${n.label}: its outlets draw ${fmtQty(need, "flow")} but only ${fmtQty(S, "flow")} arrives. Add filtered make-up air, or lower a downstream flow.` }); }
+        return;
+      }
+      if (S == null || Draw == null) return;
+      const opts = Array.isArray(Draw) ? Draw : [Draw], D = opts.reduce((a, v) => (Math.abs(v - S) < Math.abs(a - S) ? v : a), opts[0]), tol = Math.max(0.005, 0.02 * D);
+      if (S > D + tol) issues.push({ node: n.id, edges: es.map((e) => e.id), kind: "excess", text: `${fmtQty(S, "flow")} arrives at ${n.label}, which takes ${fmtQty(D, "flow")}. Add a splitter with an exhaust line before it to remove the extra ${fmtQty(S - D, "flow")}.` });
+      else if (S < D - tol) issues.push({ node: n.id, edges: es.map((e) => e.id), kind: "short", text: `${n.label} draws ${fmtQty(D, "flow")} but only ${fmtQty(S, "flow")} arrives. Add filtered make-up air (or dilution air) before it, or lower its flow; otherwise it pulls air from wherever it can.` });
+    });
+    return { edgeQ, issues, info, demand: (n) => demand(n), supplyIn: (n) => supplyIn(n), supplyOut: (n) => supplyOut(n) };
+  }
 
   // ------------------------------------------------------------ templates
   let uid = 0; const nid = () => "n" + (++uid) + Math.random().toString(36).slice(2, 5);
@@ -3452,58 +3580,70 @@ window.STREAM_SITE = {
   function plan(g) {
     const notes = [];
     if (!g.nodes.some((n) => n.type === "source")) return { ok: false, notes: ["Add an aerosol source block."] };
-    const path = findPath(g, (n) => n.type === "cpc", (n) => n.type === "dma");
-    if (!path) return { ok: false, notes: ["No connected path from a source through a DMA to a CPC yet. Connect the blocks in flow order."] };
+    const path = findPath(g, (n) => n.type === "cpc", (n) => n.type === "dma");            // DMA–CPC train, if any
     const apsPath = findPath(g, (n) => n.type === "aps");
     // every optical spectrometer reachable from the source gets its own path
     const opsPaths = g.nodes.filter((n) => n.type === "ops").map((node) => findPath(g, (n) => n === node)).filter(Boolean);
-    const di = path.nodes.findIndex((n) => n.type === "dma");
-    const dma = path.nodes[di], cpc = path.nodes[path.nodes.length - 1];
-    const qa = +dma.params.aerosol_lpm || 0.3, qaps = apsPath ? (+apsPath.nodes[apsPath.nodes.length - 1].params.flow_lpm || 1) : 0;
-    // flow in each tube: the value written on it, else the sum of the instrument flows that pass through it
-    const edgeQ = new Map();
-    g.edges.forEach((e) => {
-      let q = 0; if (path.edges.includes(e)) q += qa; if (apsPath && apsPath.edges.includes(e)) q += qaps;
-      opsPaths.forEach((op) => { if (op.edges.includes(e)) q += +op.nodes[op.nodes.length - 1].params.flow_lpm || 0.1; });
-      edgeQ.set(e.id, +e.flow_lpm || q || null);
-    });
-    const sm = segmentsAlong(path, di, edgeQ);
+    const cpcPath = path ? null : findPath(g, (n) => n.type === "cpc");
+    const anyPath = path || apsPath || opsPaths[0] || cpcPath || findPath(g, (n) => n.type !== "source" && TYPES[n.type] && (SINKS.includes(n.type) || FIXED.includes(n.type)));
+    if (!anyPath) return { ok: false, notes: ["Connect the aerosol source to an instrument (for example an APS, an optical spectrometer, a CPC, or a DMA followed by a CPC), in flow order."] };
+    const fp = flowPlan(g), edgeQ = fp.edgeQ;
     const ap = apsPath ? segmentsAlong(apsPath, apsPath.edges.length, edgeQ) : null;
     const opsB = opsPaths.map((op) => { const node = op.nodes[op.nodes.length - 1], sg = segmentsAlong(op, op.edges.length, edgeQ); return { label: node.label, params: Object.assign({}, node.params), segments: sg.segs, rh: sg.rh, dil: sg.dil, assumed: sg.assumed, path: op }; });
-    // equivalent single tube for display (diffusion-equivalent length at the DMA aerosol flow)
-    let Leq = 0, Lsum = 0, Dw = 0, bends = 0;
-    sm.segs.forEach((sg) => { Leq += sg.L * (qa / 60000) / sg.Q; Lsum += sg.L; Dw += sg.L * sg.D * 1e3; bends += sg.bends; });
-    let vol = 0, assumedPost = false;
-    path.edges.slice(di).forEach((e) => { const L = +e.length_m || 0; if (!L) return; const D = +e.id_mm || (assumedPost = true, 4.6); vol += Math.PI / 4 * Math.pow(D * 1e-3, 2) * L / ((+e.flow_lpm || qa) / 60000); });
-    const before = path.nodes.slice(1, di);
-    const imp = before.find((n) => n.type === "impactor" || n.type === "cyclone");
-    const neu = before.find((n) => n.type === "neutralizer");
-    const dryer = path.nodes.slice(0, di).find((n) => n.type === "dryer");
-    // flow through the impactor = flow in the tube entering it (it sets the jet velocity and so the cut size)
-    let impQ = null;
-    if (imp) { const k = path.nodes.indexOf(imp); const eIn = path.edges[k - 1]; impQ = eIn && edgeQ.get(eIn.id) ? edgeQ.get(eIn.id) / 60000 : null; }
-    if (!neu) notes.push("No neutralizer before the DMA. The simulation still assumes a bipolar charge distribution.");
-    const onAny = new Set(path.nodes.concat(apsPath ? apsPath.nodes : [], ...opsPaths.map((op) => op.nodes)));
+    let smps = null;
+    if (path) {
+      const di = path.nodes.findIndex((n) => n.type === "dma");
+      const dma = path.nodes[di], cpc = path.nodes[path.nodes.length - 1];
+      const qa = +dma.params.aerosol_lpm || 0.3;
+      const sm = segmentsAlong(path, di, edgeQ);
+      // equivalent single tube for display (diffusion-equivalent length at the DMA aerosol flow)
+      let Leq = 0, Lsum = 0, Dw = 0, bends = 0;
+      sm.segs.forEach((sg) => { Leq += sg.L * (qa / 60000) / sg.Q; Lsum += sg.L; Dw += sg.L * sg.D * 1e3; bends += sg.bends; });
+      let vol = 0, assumedPost = false;
+      path.edges.slice(di).forEach((e) => { const L = +e.length_m || 0; if (!L) return; const D = +e.id_mm || (assumedPost = true, 4.6); vol += Math.PI / 4 * Math.pow(D * 1e-3, 2) * L / ((+e.flow_lpm || qa) / 60000); });
+      const before = path.nodes.slice(1, di);
+      const imp = before.find((n) => n.type === "impactor" || n.type === "cyclone");
+      const neu = before.find((n) => n.type === "neutralizer");
+      const dryer = path.nodes.slice(0, di).find((n) => n.type === "dryer");
+      // flow through the impactor = flow in the tube entering it (it sets the jet velocity and so the cut size)
+      let impQ = null;
+      if (imp) { const k = path.nodes.indexOf(imp); const eIn = path.edges[k - 1]; impQ = eIn && edgeQ.get(eIn.id) ? edgeQ.get(eIn.id) / 60000 : null; }
+      if (!neu) notes.push("No neutralizer before the DMA. The simulation still assumes a bipolar charge distribution.");
+      smps = { sm, qa, di, dma, cpc, Leq, Lsum, Dw, bends, vol, assumedPost, imp, neu, dryer, impQ };
+    } else if (cpcPath) notes.push("A CPC without a DMA counts the total number. Select it to see what it counts in the probe; Results show only instruments that size particles.");
+    if (!path && !apsPath && !opsPaths.length && !cpcPath) notes.push("None of the connected instruments are simulated yet; select a block to probe the aerosol reaching it.");
+    const onAny = new Set([].concat(path ? path.nodes : [], apsPath ? apsPath.nodes : [], cpcPath ? cpcPath.nodes : [], ...opsPaths.map((op) => op.nodes), anyPath.nodes));
+    const onEdges = new Set([].concat(path ? path.edges : [], apsPath ? apsPath.edges : [], cpcPath ? cpcPath.edges : [], ...opsPaths.map((op) => op.edges), anyPath.edges));
     [...onAny].filter((n) => TYPES[n.type] && TYPES[n.type].sim === "pass").forEach((n) => notes.push(`${n.label}: passed through unchanged for now.`));
     [...onAny].filter((n) => TYPES[n.type] && TYPES[n.type].sim === "no").forEach((n) => notes.push(`${n.label} sits on a simulated path but isn't modeled yet.`));
     const off = g.nodes.filter((n) => !onAny.has(n) && n.type !== "source");
     if (off.length) notes.push(`Shown but not simulated yet: ${off.map((n) => n.label).join(", ")}.`);
     if (g.nodes.filter((n) => n.type === "aps").length > 1 || g.nodes.filter((n) => n.type === "dma").length > 1) notes.push("Only the first DMA–CPC train and the first APS are simulated.");
-    if (sm.assumed || assumedPost || (ap && ap.assumed) || opsB.some((o) => o.assumed)) notes.push("Some tubes have no inner diameter; 4.6 mm was assumed.");
-    return { ok: true, sourceId: path.nodes[0].id, path, apsPath, opsPaths, edgeQ, notes, values: {
-      lineL: +Leq.toFixed(3), lineD: +(Lsum ? Dw / Lsum : 4.6).toFixed(2), lineB: bends, dil: sm.dil, rhSrc: +path.nodes[0].params.rh_pct || 0,
-      dryer: dryer ? dryer.params : null, impactor: imp ? { d50: +imp.params.d50_nm, s: +imp.params.steepness, nz: +imp.params.nozzle_mm || null } : null,
-      kmax: neu ? +neu.params.charges : null, dma: dma.params, cpc: cpc.params, tpl: vol ? +vol.toFixed(2) : null,
+    if ((smps && (smps.sm.assumed || smps.assumedPost)) || (ap && ap.assumed) || opsB.some((o) => o.assumed)) notes.push("Some tubes have no inner diameter; 4.6 mm was assumed.");
+    // non-conductive tubing carrying charged particles
+    const charged = new Set(); g.nodes.filter((n) => n.type === "neutralizer" || n.type === "dma").forEach((n) => { const st2 = [n.id]; while (st2.length) { const id = st2.pop(); g.edges.filter((e) => e.from === id).forEach((e) => { if (!charged.has(e.id)) { charged.add(e.id); st2.push(e.to); } }); } });
+    const ncs = g.edges.filter((e) => onEdges.has(e) && e.material && !conductive(e.material) && charged.has(e.id));
+    if (ncs.length) notes.push(`Charged particles pass through non-conductive tubing (${[...new Set(ncs.map((e) => materialName(e.material)))].join(", ")}). Static charge on such tubing can remove them, most of all small particles; STREAM does not model this yet and treats the tubing as conductive.`);
+    const src = anyPath.nodes[0];
+    const values = {
+      rhSrc: +src.params.rh_pct || 0, dil: smps ? smps.sm.dil : 1,
       aps: apsPath ? apsPath.nodes[apsPath.nodes.length - 1].params : null,
       ops: opsB.length ? opsB[0].params : null,
-      branches: { smps: { segments: sm.segs, rh: sm.rh, dil: sm.dil, impactorQ: impQ }, aps: ap ? { segments: ap.segs, rh: ap.rh, dil: ap.dil } : null,
-        ops: opsB.map((o) => ({ label: o.label, params: o.params, segments: o.segments, rh: o.rh, dil: o.dil })) } } };
+      branches: { smps: smps ? { segments: smps.sm.segs, rh: smps.sm.rh, dil: smps.sm.dil, impactorQ: smps.impQ } : null, aps: ap ? { segments: ap.segs, rh: ap.rh, dil: ap.dil } : null,
+        ops: opsB.map((o) => ({ label: o.label, params: o.params, segments: o.segments, rh: o.rh, dil: o.dil })) },
+    };
+    if (smps) Object.assign(values, {
+      lineL: +smps.Leq.toFixed(3), lineD: +(smps.Lsum ? smps.Dw / smps.Lsum : 4.6).toFixed(2), lineB: smps.bends,
+      dryer: smps.dryer ? smps.dryer.params : null, impactor: smps.imp ? { d50: +smps.imp.params.d50_nm, s: +smps.imp.params.steepness, nz: +smps.imp.params.nozzle_mm || null } : null,
+      kmax: smps.neu ? +smps.neu.params.charges : null, dma: smps.dma.params, cpc: smps.cpc.params, tpl: smps.vol ? +smps.vol.toFixed(2) : null });
+    else Object.assign(values, { dryer: (apsPath || opsPaths[0] || anyPath).nodes.find((n) => n.type === "dryer") ? (apsPath || opsPaths[0] || anyPath).nodes.find((n) => n.type === "dryer").params : null, dma: null, cpc: null });
+    return { ok: true, sourceId: src.id, path, apsPath, opsPaths, cpcPath, anyPath, edgeQ, flow: fp, notes, values };
   }
 
   // ------------------------------------------------------------ rendering
   const svg = $("dg-svg");
   const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v)); if (parent) parent.appendChild(e); return e; };
-  const edgeLabel = (e) => [e.length_m ? `${+e.length_m} m` : "", e.id_mm ? `⌀${+e.id_mm} mm` : "", +e.bends ? `${+e.bends} bend${+e.bends > 1 ? "s" : ""}` : "", e.flow_lpm ? `${+e.flow_lpm} L/min` : ""].filter(Boolean).join(" · ");
+  const edgeLabel = (e) => [e.length_m ? fmtQty(e.length_m, "len") : "", e.id_mm ? `⌀${fmtQty(e.id_mm, "dia")}` : "", +e.bends ? `${+e.bends} bend${+e.bends > 1 ? "s" : ""}` : "", e.flow_lpm ? fmtQty(e.flow_lpm, "flow") : ""].filter(Boolean).join(" · ");
   function curve(a, b) {
     const x1 = a.x + NW / 2, y1 = a.y, x2 = b.x - NW / 2, y2 = b.y;
     if (x2 > x1 + 20) { const mx = (x1 + x2) / 2; return { d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 }; }
@@ -3522,23 +3662,25 @@ window.STREAM_SITE = {
     if (st.image && $("dg-trace").checked) el("image", { href: st.image, x: 0, y: 0, width: VW, height: VH, preserveAspectRatio: "xMidYMid meet", opacity: "0.28" }, svg);
     const pl = plan(g);
     const opsN = pl.ok ? pl.opsPaths.flatMap((op) => op.nodes) : [], opsE = pl.ok ? pl.opsPaths.flatMap((op) => op.edges) : [];
-    const pathNodes = pl.ok ? pl.path.nodes.concat(pl.apsPath ? pl.apsPath.nodes : [], opsN) : [], pathEdges = pl.ok ? pl.path.edges.concat(pl.apsPath ? pl.apsPath.edges : [], opsE) : [];
+    const trains = pl.ok ? [pl.path, pl.apsPath, pl.cpcPath, pl.anyPath].filter(Boolean) : [];
+    const pathNodes = trains.flatMap((t) => t.nodes).concat(opsN), pathEdges = trains.flatMap((t) => t.edges).concat(opsE);
     const onPath = new Set(pathNodes.map((n) => n.id)), onEdge = new Set(pathEdges.map((e) => e.id));
+    const warnE = new Set(pl.ok ? pl.flow.issues.flatMap((i) => i.edges) : []), warnN = new Set(pl.ok ? pl.flow.issues.map((i) => i.node) : []);
     const byId = new Map(g.nodes.map((n) => [n.id, n]));
     const eg = el("g", {}, svg);
     g.edges.forEach((e) => {
       const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b) return;
       const c = curve(a, b);
-      const cls = "edge" + (onEdge.has(e.id) ? " onpath" : "") + (st.sel && st.sel.kind === "edge" && st.sel.id === e.id ? " sel" : "");
+      const cls = "edge" + (onEdge.has(e.id) ? " onpath" : "") + (warnE.has(e.id) ? " flowwarn" : "") + (conductive(e.material) ? "" : " nonconductive") + (st.sel && st.sel.kind === "edge" && st.sel.id === e.id ? " sel" : "");
       el("path", { d: c.d, class: cls, "marker-end": onEdge.has(e.id) ? "url(#dg-arrow2)" : "url(#dg-arrow)" }, eg);
       const hit = el("path", { d: c.d, class: "edgehit", "data-edge": e.id, tabindex: "0", role: "button", "aria-label": `Connection ${a.label} to ${b.label}` }, eg);
       hit.addEventListener("click", () => select({ kind: "edge", id: e.id }));
       hit.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select({ kind: "edge", id: e.id }); } });
-      let lab = edgeLabel(e); if (!e.flow_lpm && pl.ok && pl.edgeQ.get(e.id)) lab = (lab ? lab + " · " : "") + `≈${+pl.edgeQ.get(e.id).toFixed(2)} L/min`; if (lab) { const t = el("text", { x: c.mx, y: c.my - 6, "text-anchor": "middle", class: "elabel" }, eg); t.textContent = lab; }
+      let lab = edgeLabel(e); if (!e.flow_lpm && pl.ok && pl.edgeQ.get(e.id)) lab = (lab ? lab + " · " : "") + `≈${fmtQty(pl.edgeQ.get(e.id), "flow")}`; if (lab) { const t = el("text", { x: c.mx, y: c.my - 6, "text-anchor": "middle", class: "elabel" }, eg); t.textContent = lab; }
     });
     g.nodes.forEach((n) => {
       const T = TYPES[n.type] || TYPES.other;
-      const cls = "node" + (onPath.has(n.id) ? " onpath" : "") + (T.sim === "no" ? " unsim" : "") + (st.sel && st.sel.kind === "node" && st.sel.id === n.id ? " sel" : "");
+      const cls = "node" + (onPath.has(n.id) ? " onpath" : "") + (warnN.has(n.id) ? " flowwarn" : "") + (st.drawTube && st.drawTube.from === n.id ? " tubefrom" : "") + (T.sim === "no" ? " unsim" : "") + (st.sel && st.sel.kind === "node" && st.sel.id === n.id ? " sel" : "");
       const grp = el("g", { class: cls, transform: `translate(${n.x - NW / 2},${n.y - NH / 2})`, "data-node": n.id, tabindex: "0", role: "button", "aria-label": `${n.label}, ${T.label}` }, svg);
       el("rect", { class: "box", width: NW, height: NH, rx: 5 }, grp);
       const t1 = el("text", { class: "t1", x: 10, y: 19 }, grp); t1.textContent = n.label.length > 19 ? n.label.slice(0, 18) + "…" : n.label;
@@ -3552,11 +3694,15 @@ window.STREAM_SITE = {
     const box = $("dg-path");
     if (!pl.ok) { box.innerHTML = pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join(""); $("dg-summary").innerHTML = ""; $("dg-apply").disabled = true; return; }
     $("dg-apply").disabled = false;
-    box.innerHTML = `<span>SMPS path: ${pl.path.nodes.map((n) => esc(n.label)).join(" → ")}</span>` + (pl.apsPath ? `<span>APS path: ${pl.apsPath.nodes.map((n) => esc(n.label)).join(" → ")}</span>` : "") + pl.opsPaths.map((op) => `<span>Optical path: ${op.nodes.map((n) => esc(n.label)).join(" → ")}</span>`).join("") + pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join("");
+    const pathLine = (label, p) => `<span>${label}: ${p.nodes.map((n) => esc(n.label)).join(" → ")}</span>`;
+    box.innerHTML = (pl.path ? pathLine("SMPS path", pl.path) : "") + (pl.apsPath ? pathLine("APS path", pl.apsPath) : "") + pl.opsPaths.map((op) => pathLine("Optical path", op)).join("") + (pl.cpcPath ? pathLine("CPC path", pl.cpcPath) : "")
+      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
+      + pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join("");
     const v = pl.values;
     const B = v.branches;
-    $("dg-summary").innerHTML = `SMPS: ${B.smps.segments.length} tube segment${B.smps.segments.length === 1 ? "" : "s"} (equivalent ${v.lineL} m, ⌀${v.lineD} mm, ${v.lineB} bends) · RH at DMA ${Math.round(B.smps.rh * 100)}% · dilution ×${v.dil} · ${v.impactor ? `impactor d50 ${v.impactor.d50} nm` : "no impactor"} · DMA ${esc(v.dma.column)} ${v.dma.sheath_lpm}/${v.dma.aerosol_lpm} L/min, ${v.dma.scan_s} s scan · CPC d50 ${v.cpc.d50_nm} nm${v.tpl != null ? ` · plumbing delay ${v.tpl} s from tube volume` : ""}` +
-      (B.aps ? `<br>APS: ${B.aps.segments.length} tube segment${B.aps.segments.length === 1 ? "" : "s"} · RH ${Math.round(B.aps.rh * 100)}% · ${v.aps.flow_lpm} L/min, ${v.aps.sample_s} s samples` : "");
+    $("dg-summary").innerHTML = (B.smps ? `SMPS: ${B.smps.segments.length} tube segment${B.smps.segments.length === 1 ? "" : "s"} (equivalent ${fmtQty(v.lineL, "len")}, ⌀${fmtQty(v.lineD, "dia")}, ${v.lineB} bends) · RH at DMA ${Math.round(B.smps.rh * 100)}% · dilution ×${v.dil} · ${v.impactor ? `impactor d50 ${v.impactor.d50} nm` : "no impactor"} · DMA ${esc(v.dma.column)} ${fmtQty(v.dma.sheath_lpm, "flow")}/${fmtQty(v.dma.aerosol_lpm, "flow")}, ${v.dma.scan_s} s scan · CPC d50 ${v.cpc.d50_nm} nm${v.tpl != null ? ` · plumbing delay ${v.tpl} s from tube volume` : ""}` : "No DMA–CPC train: Results show the other instruments only.") +
+      (B.aps ? `<br>APS: ${B.aps.segments.length} tube segment${B.aps.segments.length === 1 ? "" : "s"} · RH ${Math.round(B.aps.rh * 100)}% · ${fmtQty(v.aps.flow_lpm, "flow")} sample, ${v.aps.sample_s} s samples` : "")
+      + (B.ops.length ? `<br>Optical: ${B.ops.map((o) => `${esc(o.label)}, ${o.segments.length} tube segment${o.segments.length === 1 ? "" : "s"}`).join("; ")}` : "");
   }
 
   // ------------------------------------------------------------ interaction: drag, connect, select
@@ -3578,14 +3724,33 @@ window.STREAM_SITE = {
   });
   svg.addEventListener("pointerup", (ev) => {
     if (!drag) return; const d = drag; drag = null;
-    if (d.kind === "move") { if (!d.moved) select({ kind: "node", id: d.n.id }); else changed(false); return; }
+    if (d.kind === "move") { if (!d.moved) { if (st.drawTube) tubeClick(d.n); else select({ kind: "node", id: d.n.id }); } else changed(false); return; }
     const target = nodeAt(svgPt(ev)); d.line.remove();
     if (target && target.id !== d.from.id) connect(d.from.id, target.id); else render();
   });
   svg.addEventListener("click", (ev) => { if (ev.target === svg) { st.sel = null; render(); inspect(); scheduleProbe(); } });
+  // "Draw tubing": click the block a tube starts from, then the block it goes to
+  function setTubeMode(on) {
+    st.drawTube = on ? { from: null } : null;
+    $("dg-tube").setAttribute("aria-pressed", String(!!on)); svg.classList.toggle("drawing", !!on);
+    $("dg-applymsg").textContent = on ? "Draw tubing: click the block the tube starts from, then the block it goes to. Press Esc or the button again to stop." : ""; $("dg-applymsg").className = "formmsg";
+    render();
+  }
+  function tubeClick(n) {
+    if (!st.drawTube.from) { st.drawTube.from = n.id; $("dg-applymsg").textContent = `From ${n.label}: now click the block the tube goes to.`; render(); return; }
+    if (st.drawTube.from === n.id) { st.drawTube.from = null; render(); return; }
+    const from = st.drawTube.from; setTubeMode(false); connect(from, n.id);
+  }
+  $("dg-tube").addEventListener("click", () => setTubeMode(!st.drawTube));
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && st.drawTube) setTubeMode(false); });
+  // unit choices
+  [["len", "dg-u-len"], ["dia", "dg-u-dia"], ["flow", "dg-u-flow"]].forEach(([q, id]) => {
+    $(id).innerHTML = Object.keys(UNITS[q]).map((u) => `<option value="${u}" ${u === U[q] ? "selected" : ""}>${u}</option>`).join("");
+    $(id).addEventListener("change", () => { U[q] = $(id).value; try { localStorage.setItem(UNIT_KEY, JSON.stringify(U)); } catch (e) {} render(); inspect(); });
+  });
   function connect(a, b) {
     if (st.graph.edges.some((e) => e.from === a && e.to === b)) { render(); return; }
-    const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null };
+    const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null, material: null };
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
   }
   function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
@@ -3600,7 +3765,9 @@ window.STREAM_SITE = {
       return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="catalog" ${v !== "community" ? "selected" : ""}>Catalog</option>${cr ? `<option value="community" ${v === "community" ? "selected" : ""}>Community-corrected (${cr.datasets} datasets, ${cr.contributors} groups)</option>` : `<option value="catalog" disabled>Community-corrected: none yet for this model</option>`}</select></div>`;
     }
     if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(p.mtype || "cpc", v)}</select></div>`;
-    return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"${p.def == null ? ` placeholder="Setup value"` : ""}></div>`;
+    if (p.kind === "exhaust") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="yes" ${v !== "no" ? "selected" : ""}>Yes: extra flow leaves here</option><option value="no" ${v === "no" ? "selected" : ""}>No: all flow goes to the outlets</option></select></div>`;
+    const q = qtyOf(p.unit, p.key), unit = q ? U[q] : p.unit;
+    return `<div class="fld"><label for="${idp}">${p.label}${unit ? ` <small>${unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(toDisp(v, q))}"${p.def == null ? ` placeholder="Setup value"` : ""}></div>`;
   }
   function wireModelButtons(n) {
     const save = $("dgi-savemodel"), dl = $("dgi-dlmodel"), rm = $("dgi-rmmodel");
@@ -3643,6 +3810,20 @@ window.STREAM_SITE = {
       } catch (err) { say(err.message, true); }
     });
   }
+  // inlet and outlet flow of a block: default shown as the placeholder, a typed value overrides it
+  function flowFields(n) {
+    const pl0 = plan(st.graph), fp = pl0.ok ? pl0.flow : flowPlan(st.graph), fl = n.flow || {};
+    const hasIn = n.type !== "source", hasOut = !SINKS.includes(n.type) || st.graph.edges.some((e) => e.from === n.id);
+    const show = (v) => (v == null ? "" : Array.isArray(v) ? v.map((x) => toDisp(x, "flow")).join(" or ") : toDisp(v, "flow"));
+    const dIn = defaultIn(n), sIn = hasIn ? fp.supplyIn(n) : null, sOut = fp.supplyOut(n);
+    const inPh = dIn != null ? `${show(dIn)}` : "what arrives", outPh = n.type === "source" ? (n.params.flow_lpm ? `${show(n.params.flow_lpm)} (output flow)` : "gives what is drawn")
+      : FIXED.includes(n.type) ? `${show(dIn)} (aerosol flow)` : n.type === "diluter" ? "inlet × dilution factor" : "passes on what arrives";
+    const row = (k, label, ph) => `<div class="fld"><label for="dgi-flow-${k}">${label} <small>${U.flow}</small></label><input type="number" step="any" min="0" id="dgi-flow-${k}" data-flow="${k}" value="${fl[k] == null ? "" : esc(toDisp(fl[k], "flow"))}" placeholder="${esc(ph)}"></div>`;
+    const iss = pl0.ok ? pl0.flow.issues.filter((i) => i.node === n.id) : [];
+    return `<div class="dgi-flows"><h4>Flows</h4>${hasIn ? row("in", "Inlet draws", inPh) : ""}${hasOut && n.type !== "source" ? row("out", "Outlet gives", outPh) : ""}
+      <p class="delta">${[hasIn && dIn != null && fl.in == null ? `Default inlet ${show(dIn)} ${U.flow}` : "", hasIn && sIn != null ? `Arriving: ${fmtQty(sIn, "flow")}` : hasIn ? "Arriving: set by what the block draws" : "", hasOut && sOut != null ? `Leaving: ${fmtQty(sOut, "flow")}` : ""].filter(Boolean).join(" · ")}</p>
+      ${iss.map((i) => `<p class="formmsg err">${esc(i.text)}</p>`).join("")}</div>`;
+  }
   function inspect() {
     const box = $("dg-inspector"), g = st.graph;
     if (!st.sel) { box.innerHTML = `<p class="delta">Select a block or a connection to edit it.</p>`; return; }
@@ -3655,30 +3836,40 @@ window.STREAM_SITE = {
         ${n.type === "source" ? "" : `<div class="fld"><label for="dgi-type">Type <small>${esc(catOf(n.type).label.replace(/ \(.*$/, ""))}</small></label><select id="dgi-type">${catOf(n.type).types.map((k) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${TYPES[k].label}</option>`).join("")}</select></div>`}
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
         ${MODEL_TYPES.includes(n.type) ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
+        ${flowFields(n)}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
-      if ($("dgi-type")) $("dgi-type").addEventListener("change", (e) => { n.type = e.target.value; n.params = Object.assign(defaults(n.type), n.params); changed(true); });
+      if ($("dgi-type")) $("dgi-type").addEventListener("change", (e) => { if (n.label === T.label) n.label = TYPES[e.target.value].label; n.type = e.target.value; n.params = Object.assign(defaults(n.type), n.params); changed(true); });
       box.querySelectorAll("[data-p]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
         const p = T.params.find((x) => x.key === inp.dataset.p);
-        n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : parseFloat(inp.value)) : inp.value;
+        n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : fromDisp(parseFloat(inp.value), qtyOf(p.unit, p.key))) : inp.value;
         if (p.key === "column") n.params.loss_m = inp.value === "nano" ? 3.6 : 13;
         if (p.key === "model") { const m = findModel(n.type, inp.value); if (m) { Object.assign(n.params, modelValues(n.type, m)); if (n.label === T.label || (n.type === "cpc" && /^CPC\b/.test(n.label)) || (n.type === "source" && n.params._autoLabel === n.label)) { n.label = n.type === "cpc" ? "CPC " + m.model : n.type === "source" ? m.model.split(",")[0].slice(0, 40) : m.model; if (n.type === "source") n.params._autoLabel = n.label; } } }
         else if (MODEL_TYPES.includes(n.type) && n.params.model && VALUE_KEYS[n.type].includes(p.key)) { n.params.model = ""; const sel = $("dgi-p-model"); if (sel) sel.value = ""; $("dgi-modelinfo").innerHTML = modelInfo(n); wireModelButtons(n); changed(false); return; }
         changed(p.key === "column" || p.key === "model");
       }));
       if (MODEL_TYPES.includes(n.type)) wireModelButtons(n);
+      box.querySelectorAll("[data-flow]").forEach((inp) => inp.addEventListener("input", () => {
+        n.flow = n.flow || {}; n.flow[inp.dataset.flow] = inp.value === "" ? null : fromDisp(parseFloat(inp.value), "flow"); changed(false);
+      }));
       if ($("dgi-link")) $("dgi-link").addEventListener("click", () => connect(n.id, $("dgi-to").value));
       $("dgi-del").addEventListener("click", () => { g.nodes = g.nodes.filter((x) => x.id !== n.id); g.edges = g.edges.filter((e) => e.from !== n.id && e.to !== n.id); st.sel = null; changed(true); });
     } else {
       const e = g.edges.find((x) => x.id === st.sel.id); if (!e) { st.sel = null; inspect(); return; }
       const a = g.nodes.find((x) => x.id === e.from), b = g.nodes.find((x) => x.id === e.to);
-      const f = (k, label, unit) => `<div class="fld"><label for="dge-${k}">${label} <small>${unit}</small></label><input type="number" step="any" min="0" id="dge-${k}" data-e="${k}" value="${e[k] == null ? "" : esc(e[k])}" placeholder="—"></div>`;
+      const f = (k, label, q) => `<div class="fld"><label for="dge-${k}">${label} <small>${q ? U[q] : ""}</small></label><input type="number" step="any" min="0" id="dge-${k}" data-e="${k}" data-q="${q || ""}" value="${e[k] == null ? "" : esc(toDisp(e[k], q))}" placeholder="${k === "flow_lpm" && pl0.ok && pl0.edgeQ.get(e.id) ? "≈ " + toDisp(pl0.edgeQ.get(e.id), "flow") : "—"}"></div>`;
+      const pl0 = plan(g);
+      const iss = pl0.ok ? pl0.flow.issues.filter((i) => i.edges.includes(e.id)) : [];
       box.innerHTML = `<div class="sec-head"><h3>Tubing</h3><span class="delta">${esc(a.label)} → ${esc(b.label)}</span></div>
-        <p class="delta">Leave length empty for a direct connection. Flow defaults to the DMA aerosol flow.</p>
-        ${f("length_m", "Length", "m")}${f("id_mm", "Inner diameter", "mm")}${f("bends", "90° bends", "")}${f("flow_lpm", "Flow", "L/min")}
+        <p class="delta">Leave length empty for a direct connection. Flow, when left empty, comes from what the blocks give and draw.</p>
+        ${f("length_m", "Length", "len")}${f("id_mm", "Inner diameter", "dia")}${f("bends", "90° bends", "")}${f("flow_lpm", "Flow", "flow")}
+        <div class="fld"><label for="dge-material">Material</label><select id="dge-material">${MATERIALS.map(([k, name]) => `<option value="${k}" ${(e.material || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
+        <p class="delta" id="dge-matnote">${conductive(e.material) ? "" : "Non-conductive tubing can hold static charge that removes charged particles, most of all small ones after a neutralizer or charger. STREAM does not model this yet and treats the tubing as conductive."}</p>
+        ${iss.map((i) => `<p class="formmsg err">${esc(i.text)}</p>`).join("")}
         <div class="runbar"><button type="button" class="small" id="dge-rev">Reverse direction</button><button type="button" class="small" id="dge-del">Delete connection</button></div>`;
-      box.querySelectorAll("[data-e]").forEach((inp) => inp.addEventListener("input", () => { e[inp.dataset.e] = inp.value === "" ? null : parseFloat(inp.value); changed(false); }));
+      box.querySelectorAll("[data-e]").forEach((inp) => inp.addEventListener("input", () => { e[inp.dataset.e] = inp.value === "" ? null : fromDisp(parseFloat(inp.value), inp.dataset.q || null); changed(false); }));
+      $("dge-material").addEventListener("change", (ev) => { e.material = ev.target.value || null; changed(true); });
       $("dge-rev").addEventListener("click", () => { [e.from, e.to] = [e.to, e.from]; changed(true); });
       $("dge-del").addEventListener("click", () => { g.edges = g.edges.filter((x) => x.id !== e.id); st.sel = null; changed(true); });
     }
@@ -3696,7 +3887,7 @@ window.STREAM_SITE = {
   $("dg-add").innerHTML = CATS.map((c) => `<option value="${c.key}">${c.label}</option>`).join("");
   $("dg-addbtn").addEventListener("click", () => {
     const cat = CATS.find((c) => c.key === $("dg-add").value);
-    if (!cat.types.length) { $("dg-applymsg").textContent = "Tubing is drawn by connecting two blocks: drag from the dot on a block's right edge to the next block, then select the connection to set its length, inner diameter, bends and flow."; $("dg-applymsg").className = "formmsg"; return; }
+    if (!cat.types.length) { setTubeMode(true); return; }
     const type = cat.types[0], n = mk(type, null, 120 + (st.graph.nodes.length * 37) % 700, 60 + (st.graph.nodes.length * 53) % 300);
     st.graph.nodes.push(n); st.sel = { kind: "node", id: n.id }; changed(true);
   });
@@ -3709,11 +3900,14 @@ window.STREAM_SITE = {
     setv("lineL", v.lineL); setv("lineD", v.lineD); setv("lineB", v.lineB); setv("dil", v.dil);
     if (v.impactor) { setv("impD", v.impactor.d50); setv("impS", v.impactor.s); if (v.impactor.nz) setv("impNz", v.impactor.nz); }
     if (v.kmax) setv("kmax", v.kmax);
-    $("col").value = v.dma.column === "nano" ? "nano" : "long";
-    setv("qsh", v.dma.sheath_lpm); setv("qa", v.dma.aerosol_lpm); setv("V1", v.dma.v_start); setv("V2", v.dma.v_end); setv("tscan", v.dma.scan_s); setv("tbin", v.dma.bin_s); setv("leff", v.dma.loss_m);
-    setv("c50", v.cpc.d50_nm); setv("c0", v.cpc.d0_nm); setv("tau", v.cpc.tau_s);
+    if (v.dma) {
+      $("col").value = v.dma.column === "nano" ? "nano" : "long";
+      setv("qsh", v.dma.sheath_lpm); setv("qa", v.dma.aerosol_lpm); setv("V1", v.dma.v_start); setv("V2", v.dma.v_end); setv("tscan", v.dma.scan_s); setv("tbin", v.dma.bin_s); setv("leff", v.dma.loss_m);
+      setv("c50", v.cpc.d50_nm); setv("c0", v.cpc.d0_nm); setv("tau", v.cpc.tau_s);
+      if ($("cpcModel")) $("cpcModel").value = v.cpc.model && [...$("cpcModel").options].some((o) => o.value === v.cpc.model) ? v.cpc.model : "";
+    }
     if ($("opsOn")) { $("opsOn").checked = !!v.ops; if (v.ops && v.ops.model && [...$("opsModel").options].some((o) => o.value === v.ops.model)) $("opsModel").value = v.ops.model; }
-    if ($("cpcModel")) $("cpcModel").value = v.cpc.model && [...$("cpcModel").options].some((o) => o.value === v.cpc.model) ? v.cpc.model : "";
+    UI.state.smpsOff = !v.dma;
     if (v.tpl != null) setv("tpl", v.tpl);
     setv("rhsrc", v.rhSrc);
     $("dryOn").checked = !!v.dryer; if (v.dryer) { setv("dryRH", v.dryer.rh_out_pct); setv("dryL", v.dryer.length_m); setv("dryD", v.dryer.id_mm); }

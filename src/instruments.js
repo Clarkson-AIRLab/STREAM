@@ -210,7 +210,7 @@
         { k: "dr", type: "dryer", label: "Dryer", x: 230, y: 200, params: { rh_out_pct: 10, length_m: 0.6 } },
         { k: "sp", type: "splitter", label: "Flow splitter", x: 380, y: 200 },
         { k: "n", type: "neutralizer", label: "Neutralizer", x: 540, y: 60 },
-        { k: "d", type: "dma", label: "DMA (long)", x: 700, y: 60 },
+        { k: "d", type: "dma", label: "DMA (long)", x: 700, y: 60, params: { sheath_lpm: 10, aerosol_lpm: 1 } },
         { k: "c", type: "cpc", label: "CPC 3750", x: 860, y: 60, model: "tsi-3750" },
         { k: "u", type: "ops", label: "UHSAS", x: 600, y: 160, model: "dmt-uhsas" },
         { k: "p", type: "ops", label: "POPS", x: 600, y: 250, model: "handix-pops" },

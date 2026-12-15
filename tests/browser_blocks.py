@@ -63,7 +63,7 @@ async def main():
         await pg.select_option("#dg-add", "cls"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(300)
         check("adding a classifier makes a DMA block", "DMA" in await pg.inner_text("#dg-inspector"))
         await pg.select_option("#dg-add", "tube"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(200)
-        check("Tubing explains how to connect", "drag from the dot" in await pg.inner_text("#dg-applymsg"))
+        check("Tubing starts drawing a tube", await pg.get_attribute("#dg-tube", "aria-pressed") == "true" and "click the block the tube starts from" in await pg.inner_text("#dg-applymsg"))
         check("no page errors", not errs, "; ".join(errs[:3]))
         await b.close()
 
