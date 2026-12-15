@@ -1,0 +1,44 @@
+"""One-screen workspace and inversion details. Run after `python3 build.py`."""
+import asyncio, sys
+from pathlib import Path
+from playwright.async_api import async_playwright
+ROOT = Path(__file__).resolve().parent.parent
+ok = True
+def check(name, cond, extra=""):
+    global ok
+    ok &= bool(cond); print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        for (w, h) in [(1440, 820), (1280, 720)]:
+            pg = await b.new_page(viewport={"width": w, "height": h})
+            errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+            await pg.goto("file://" + str(ROOT / "index.html")); await pg.evaluate("localStorage.clear()"); await pg.reload()
+            done = "document.getElementById('status').textContent.startsWith('Done')"
+            await pg.wait_for_function(done, timeout=60000)
+            await pg.select_option("#dg-tpl", "smps-optical"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(500)
+            for sel in ["#dg-svg", "#dg-inspector", "#run", "#c1 svg", "#summary"]:
+                box = await pg.locator(sel).first.bounding_box()
+                check(f"{w}×{h}: {sel} fully on screen", box and box["y"] >= 0 and box["y"] + min(box["height"], 40) <= h, str(box))
+            ws = await pg.evaluate("document.getElementById('ws').getBoundingClientRect().bottom")
+            check(f"{w}×{h}: workspace ends inside the window", ws <= h, str(ws))
+            c1 = await pg.locator("#c1 svg").bounding_box()
+            check(f"{w}×{h}: chart at least 200 px tall", c1["height"] >= 200, str(c1))
+            check(f"{w}×{h}: no page errors", not errs, "; ".join(errs[:2]))
+            if w == 1440:
+                await pg.click('#rtabs [data-rtab="cmp"]'); await pg.wait_for_timeout(200)
+                check("Compare tab shows the comparison", await pg.is_visible("#cmpcard") and not await pg.is_visible("#sumcard"))
+                await pg.click('#rtabs [data-rtab="sum"]')
+                await pg.click('#lg1 [data-inv="A"]'); await pg.wait_for_timeout(200)
+                txt = await pg.inner_text("#invDlg")
+                check("clicking inversion A opens its models", await pg.is_visible("#invDlg") and "differ from Truth" in txt and "Slip correction" in txt, txt[:200])
+                check("differences listed first and marked", await pg.locator("#invTable td.diff").count() >= 5)
+                await pg.click("#invClose")
+                await pg.click('#summary [data-inv="B"]'); await pg.wait_for_timeout(200)
+                check("inversion B from the summary table: same as Truth", "same as Truth" in await pg.inner_text("#inv-intro"))
+                await pg.click("#invClose")
+                await pg.click("#viewToggle"); await pg.wait_for_timeout(300)
+                check("detailed view still scrolls as a long page", await pg.evaluate("document.documentElement.scrollHeight") > 3000 and await pg.is_visible("#cmpcard") and await pg.is_visible("#sumcard"))
+            await pg.close()
+        await b.close()
+asyncio.run(main()); sys.exit(0 if ok else 1)
