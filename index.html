@@ -75,7 +75,7 @@ footer .privacy { display: block; margin-top: 6px; }
 
 /* setup train */
 .train { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
-form[hidden] { display: none; }
+[hidden] { display: none !important; }   /* hidden always wins over layout rules */
 .stage { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r); padding: 12px; display: grid; gap: 8px; align-content: start; position: relative; min-width: 0; }
 .stage .name { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .stage .name b { font: 600 0.95rem/1.2 var(--f-display); }
@@ -605,7 +605,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
     <div class="results">
       <div class="card">
-        <div><h3>Size distribution</h3><p class="delta" id="c1sub">Input aerosol and the two inversions of the same simulated counts</p></div>
+        <div><h3>Size distribution</h3><p class="delta" id="c1sub"></p></div>
         <div class="legend" id="lg1"></div>
         <label class="chk"><input type="checkbox" id="logy"> Log scale (always on when an APS is in the setup)</label>
         <div class="chart" id="c1"></div>
@@ -2783,18 +2783,21 @@ window.STREAM_SITE = {
     const meas = !!r.measured, ref = state.reference;
     const smpsOff = !!(state.diagram && !state.diagram.smps);       // the diagram has no DMA–CPC train
     $("c2card").hidden = smpsOff;
-    $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol set on the source block for comparison" : "Input aerosol and the two inversions of the same simulated counts";
+    $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol set on the source block for comparison" : "The input aerosol (Truth), and what each instrument's simulated signal gives when inverted twice: A with the models set in its Models column (simpler by default), B with its own (the same as Truth by default). The gap between A and B is the error the simpler models cause.";
     $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
     const ymax = Math.max(...truthLog, ...(smpsOff ? [] : A.y.concat(B.y)), ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
     const rhInst = job.params.rh_inst != null ? job.params.rh_inst : job.params.rh_src;
     $("impInfo").textContent = r.info.impCut ? `Truth cut: ${Math.round(r.info.impCut * 1e9)} nm aerodynamic = ${Math.round(r.info.impCutGeo * 1e9)} nm dry particle size at this density, shape and RH.` : "No impactor in the Truth model.";
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
-    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    // what A and B assume, in words: "same models as Truth" or how many models differ
+    const how = (c) => { const k = Object.keys(state.cfg.truth).filter((m) => state.cfg[c][m] !== state.cfg.truth[m]).length; return k ? `${k} simpler model${k === 1 ? "" : "s"}` : "same models as Truth"; };
+    const hA = how("A"), hB = how("B");
+    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
     const lg = smpsOff ? lg0.slice(0, 1) : lg0;
     if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
-    if (opsR.length) lg.push({ name: `${opsR.map((o) => o.name).join(", ")}: A (dots)`, color: "var(--s-a)", cls: "dash" }, { name: `${opsR.map((o) => o.name).join(", ")}: B (dots)`, color: "var(--s-b)" });
-    if (aps) lg.push({ name: "APS, A (dots)", color: "var(--s-a)", cls: "dash" }, { name: "APS, B (dots)", color: "var(--s-b)" });
+    if (opsR.length) lg.push({ name: `${opsR.map((o) => o.name).join(", ")}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { name: `${opsR.map((o) => o.name).join(", ")}: inversion B (${hB})`, color: "var(--s-b)" });
+    if (aps) lg.push({ name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
     legend($("lg1"), lg);
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
     const series = [
@@ -2862,8 +2865,8 @@ window.STREAM_SITE = {
       const apsTot = r.aps.counts.reduce((a, b) => a + b, 0);
       html += `<thead><tr><th>APS · ${Math.round(apsTot).toLocaleString()} counts</th><th class="num">N, 1–10 µm, cm⁻³</th><th class="num">Median diameter, 1–10 µm</th><th></th><th></th></tr></thead><tbody>
         <tr><td><span class="sw2" style="background:var(--s-truth)"></span>Truth, dry</td>${cell(N1)}<td class="num">${isFinite(peak(tr)) ? peak(tr).toFixed(2) : "—"}</td><td></td><td></td></tr>
-        <tr><td><span class="sw2" style="background:var(--s-a)"></span>APS with inversion A models</td>${cell(NA, N1)}<td class="num">${isFinite(peak(r.aps.A)) ? peak(r.aps.A).toFixed(2) : "—"}</td><td></td><td></td></tr>
-        <tr><td><span class="sw2" style="background:var(--s-b)"></span>APS with inversion B models</td>${cell(NB, N1)}<td class="num">${isFinite(peak(r.aps.B)) ? peak(r.aps.B).toFixed(2) : "—"}</td><td></td><td></td></tr></tbody>`;
+        <tr><td><span class="sw2" style="background:var(--s-a)"></span>APS, inversion A (${how("A")})</td>${cell(NA, N1)}<td class="num">${isFinite(peak(r.aps.A)) ? peak(r.aps.A).toFixed(2) : "—"}</td><td></td><td></td></tr>
+        <tr><td><span class="sw2" style="background:var(--s-b)"></span>APS, inversion B (${how("B")})</td>${cell(NB, N1)}<td class="num">${isFinite(peak(r.aps.B)) ? peak(r.aps.B).toFixed(2) : "—"}</td><td></td><td></td></tr></tbody>`;
     }
     if (r.ops && r.ops.length) {
       // number within each instrument's reported range, from bin totals (y · ln(hi/lo))
@@ -3698,10 +3701,12 @@ window.STREAM_SITE = {
   function renderPath(pl) {
     const box = $("dg-path");
     if (!pl.ok) { box.innerHTML = pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join(""); $("dg-summary").innerHTML = ""; $("dg-apply").disabled = true; return; }
-    $("dg-apply").disabled = false;
+    const flowBad = pl.flow.issues.length > 0 && !st.ignoreFlow;
+    $("dg-apply").disabled = flowBad;
     const pathLine = (label, p) => `<span>${label}: ${p.nodes.map((n) => esc(n.label)).join(" → ")}</span>`;
     box.innerHTML = (pl.path ? pathLine("SMPS path", pl.path) : "") + (pl.apsPath ? pathLine("APS path", pl.apsPath) : "") + pl.opsPaths.map((op) => pathLine("Optical path", op)).join("") + (pl.cpcPath ? pathLine("CPC path", pl.cpcPath) : "")
-      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
+      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("")
+      + (pl.flow.issues.length ? (st.ignoreFlow ? `<span class="warn flow">Running anyway: the simulation assumes each block gets the flow it needs.</span>` : `<span class="warn flow">Fix the flows to run this setup, or <button type="button" class="small" id="dg-flowignore">run anyway</button> (the simulation then assumes each block gets the flow it needs).</span>`) : "") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
       + pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join("");
     const v = pl.values;
     const B = v.branches;
@@ -3758,8 +3763,9 @@ window.STREAM_SITE = {
     const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null, material: null };
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
   }
+  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Apply to setup or Run simulation."; } });
   function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
-  function changed(reinspect) { st.dirty = true; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
+  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
@@ -3905,6 +3911,7 @@ window.STREAM_SITE = {
   const setv = (id, v) => { if (v != null && isFinite(v)) $(id).value = +(+v).toPrecision(6); };
   function applyGraph(aerosol) {
     const pl = plan(st.graph); if (!pl.ok) { $("dg-applymsg").textContent = pl.notes[0]; $("dg-applymsg").className = "formmsg err"; return false; }
+    if (pl.flow.issues.length && !st.ignoreFlow && !aerosol) { $("dg-applymsg").textContent = "The flows don't match: " + pl.flow.issues[0].text; $("dg-applymsg").className = "formmsg err"; return false; }
     const v = pl.values;
     setv("lineL", v.lineL); setv("lineD", v.lineD); setv("lineB", v.lineB); setv("dil", v.dil);
     if (v.impactor) { setv("impD", v.impactor.d50); setv("impS", v.impactor.s); if (v.impactor.nz) setv("impNz", v.impactor.nz); }
@@ -3948,6 +3955,7 @@ window.STREAM_SITE = {
     if (!ev.target.closest || !ev.target.closest("#run") || !st.dirty) return;
     const pl = plan(st.graph);
     if (!pl.ok) { ev.stopImmediatePropagation(); $("status").textContent = "Fix the diagram first: " + pl.notes[0]; document.getElementById("diagram").scrollIntoView({ behavior: "smooth" }); return; }
+    if (pl.flow.issues.length && !st.ignoreFlow) { ev.stopImmediatePropagation(); $("status").textContent = "Not run: the flows in the diagram don't match. " + pl.flow.issues[0].text; document.getElementById("dg-path").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     applyGraph();
   }, true);
 

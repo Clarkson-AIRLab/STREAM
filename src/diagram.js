@@ -396,10 +396,12 @@
   function renderPath(pl) {
     const box = $("dg-path");
     if (!pl.ok) { box.innerHTML = pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join(""); $("dg-summary").innerHTML = ""; $("dg-apply").disabled = true; return; }
-    $("dg-apply").disabled = false;
+    const flowBad = pl.flow.issues.length > 0 && !st.ignoreFlow;
+    $("dg-apply").disabled = flowBad;
     const pathLine = (label, p) => `<span>${label}: ${p.nodes.map((n) => esc(n.label)).join(" → ")}</span>`;
     box.innerHTML = (pl.path ? pathLine("SMPS path", pl.path) : "") + (pl.apsPath ? pathLine("APS path", pl.apsPath) : "") + pl.opsPaths.map((op) => pathLine("Optical path", op)).join("") + (pl.cpcPath ? pathLine("CPC path", pl.cpcPath) : "")
-      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
+      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("")
+      + (pl.flow.issues.length ? (st.ignoreFlow ? `<span class="warn flow">Running anyway: the simulation assumes each block gets the flow it needs.</span>` : `<span class="warn flow">Fix the flows to run this setup, or <button type="button" class="small" id="dg-flowignore">run anyway</button> (the simulation then assumes each block gets the flow it needs).</span>`) : "") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
       + pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join("");
     const v = pl.values;
     const B = v.branches;
@@ -456,8 +458,9 @@
     const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null, material: null };
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
   }
+  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Apply to setup or Run simulation."; } });
   function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
-  function changed(reinspect) { st.dirty = true; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
+  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
@@ -603,6 +606,7 @@
   const setv = (id, v) => { if (v != null && isFinite(v)) $(id).value = +(+v).toPrecision(6); };
   function applyGraph(aerosol) {
     const pl = plan(st.graph); if (!pl.ok) { $("dg-applymsg").textContent = pl.notes[0]; $("dg-applymsg").className = "formmsg err"; return false; }
+    if (pl.flow.issues.length && !st.ignoreFlow && !aerosol) { $("dg-applymsg").textContent = "The flows don't match: " + pl.flow.issues[0].text; $("dg-applymsg").className = "formmsg err"; return false; }
     const v = pl.values;
     setv("lineL", v.lineL); setv("lineD", v.lineD); setv("lineB", v.lineB); setv("dil", v.dil);
     if (v.impactor) { setv("impD", v.impactor.d50); setv("impS", v.impactor.s); if (v.impactor.nz) setv("impNz", v.impactor.nz); }
@@ -646,6 +650,7 @@
     if (!ev.target.closest || !ev.target.closest("#run") || !st.dirty) return;
     const pl = plan(st.graph);
     if (!pl.ok) { ev.stopImmediatePropagation(); $("status").textContent = "Fix the diagram first: " + pl.notes[0]; document.getElementById("diagram").scrollIntoView({ behavior: "smooth" }); return; }
+    if (pl.flow.issues.length && !st.ignoreFlow) { ev.stopImmediatePropagation(); $("status").textContent = "Not run: the flows in the diagram don't match. " + pl.flow.issues[0].text; document.getElementById("dg-path").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     applyGraph();
   }, true);
 
