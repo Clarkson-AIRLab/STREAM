@@ -76,7 +76,13 @@ In **Results → Your measured data**:
 - **Load measured scan.** A CSV with time from the start of the up-scan (s) and CPC counts per record, or concentrations if the header says `cm-3` or `#/cc`. STREAM inverts it with assumptions A and B and plots it against the counts this setup should record. Set the Setup values to match the run. **Download an example scan file** shows the format.
 - **Load reference distribution.** Diameter (nm, or µm if the header says so) and dN/dlogDp from another instrument, overlaid on the inversions for validation.
 
+- **Find the aerosol that explains your instruments.** Load what each instrument in the setup reported (SMPS, APS, optical counters), as bin edges and dN/dlogDp. STREAM fits up to three lognormal modes together with refractive index, absorption, density, shape factor and hygroscopicity (whichever the instruments can constrain), and shows each instrument's data against the fit. Ranges come from the fit covariance, so trade-offs between properties widen them.
+
 Files stay in your browser. Live streaming from instruments is planned (see Project status).
+
+### Sharing data and community-corrected responses
+
+From the fit panel, **Share this dataset…** packages the data, setup and fit as a JSON file under CC BY 4.0 and opens GitHub's upload page for [`data/submissions`](data/). Shared datasets are reviewed and merged by pull request. `tools/analyze_submissions.js` looks across them for instrument models that disagree with the other instruments in the same way in at least 3 datasets from 2 groups, and writes a correction to `data/community-responses.json`. STREAM then offers a **Community-corrected** response for that model; the catalog response stays the default. See [data/README.md](data/README.md).
 
 ## Getting started
 
@@ -97,6 +103,7 @@ To work on the code:
 
 ## Recent updates
 
+- **Dec 2026** — Fit aerosol properties to several instruments at once; shared datasets and community-corrected responses; compact single-screen view
 - **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) with Mie scattering and a refractive-index setting for the aerosol
 - **Dec 2026** — Instrument catalog with 48 CPC models and the MSP WPS template; save your own models; invert measured scans and compare with reference distributions
 - **Nov 2026** — Trajectory-based scanning DMA transfer function

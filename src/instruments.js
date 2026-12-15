@@ -189,7 +189,7 @@
     const wl = String(prm.wl_nm).trim().toLowerCase() === "white" ? WHITE : [[+prm.wl_nm || 633, 1]];
     const wsum = wl.reduce((a, v) => a + v[1], 0);
     const ranges = String(prm.angles || "").split(/[,;]/).map((r) => r.split(/[-–]/).map(parseFloat)).filter((r) => r.length === 2 && r.every(isFinite) && r[1] > r[0] && r[0] >= 0 && r[1] <= 180);
-    return { name: name || "OPC", wl: wl.map(([l, w]) => [l * 1e-9, w / wsum]), ranges: ranges.length ? ranges : [[30, 150]], cal: [+prm.cal_n || 1.59, 0],
+    return { name: name || "OPC", model: prm.model || null, wl: wl.map(([l, w]) => [l * 1e-9, w / wsum]), ranges: ranges.length ? ranges : [[30, 150]], cal: [+prm.cal_n || 1.59, 0],
       dmin: (+prm.dmin_nm || 100) * 1e-9, dmax: (+prm.dmax_nm || 3000) * 1e-9, channels: Math.max(2, Math.min(200, Math.round(+prm.channels || 32))),
       sig: Math.max(0.005, +prm.sig || 0.08), Q: (+prm.flow_lpm || 0.1) / 60000, t: +prm.sample_s || 10, merge: Math.max(1, Math.round(+prm.merge || 1)) };
   }
@@ -257,6 +257,8 @@
     return { d50_nm: e.d50_nm, d0_nm: +d0.toFixed(2), tau_s: +tau.toFixed(3), d0from, taufrom };
   }
 
-  const api = { cpc: CPC, ops: OPS, systems: SYSTEMS, cpcParams, opsJob, opsParams };
+  // Community-corrected responses: written by tools/analyze_submissions.js from shared datasets (data/), inlined by build.py
+  const COMMUNITY = (typeof root !== "undefined" && root.STREAM_COMMUNITY) || { responses: {} };
+  const api = { cpc: CPC, ops: OPS, systems: SYSTEMS, cpcParams, opsJob, opsParams, community: COMMUNITY };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM_CATALOG = api;
 })(typeof self !== "undefined" ? self : this);

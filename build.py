@@ -5,6 +5,8 @@ src = here / "src"
 page = (src / "page.src.html").read_text()
 engine = (src / "engine.js").read_text()
 catalog = (src / "instruments.js").read_text()
+community = (Path(__file__).parent / "data" / "community-responses.json").read_text()
+catalog = "self.STREAM_COMMUNITY = " + community.strip() + ";\n" + catalog
 diagram_js = (src / "diagram.js").read_text()
 assert "</script" not in engine and "</script" not in diagram_js and "</script" not in catalog
 page = (page.replace("/*CATALOG*/", catalog)
