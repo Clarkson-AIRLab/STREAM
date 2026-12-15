@@ -70,7 +70,7 @@
     opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     ops: { label: "Optical spectrometer", sim: "yes", params: [Object.assign(P("model", "Model", "", "", "model"), { mtype: "ops" }), P("wl_nm", "Light, nm or white", "", "633", "text"), P("angles", "Collection angles", "°", "30-150", "text"),
       P("cal_n", "Calibration index", "", 1.59), P("dmin_nm", "Smallest size", "nm", 100), P("dmax_nm", "Largest size", "nm", 3000), P("channels", "Channels", "", 32), P("sig", "Pulse spread σ (ln)", "", 0.08),
-      P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10), P("merge", "Merge every n channels", "", 1)] },
+      P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10), P("merge", "Merge every n channels", "", 1), P("response", "Response", "", "catalog", "response")] },
     aps: { label: "APS", sim: "yes", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("sample_s", "Sample time", "s", 20), P("d50_lo_um", "Lower d50", "µm", 0.6), P("cut_um", "Inlet cut", "µm", 15), P("res", "Resolution σg", "", 1.05)] },
     electrometer: { label: "Electrometer", sim: "no", params: [] },
     filter: { label: "Filter", sim: "no", params: [] },
@@ -290,6 +290,10 @@
   function fieldHtml(p, v, idp) {
     if (p.kind === "column") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="long" ${v === "long" ? "selected" : ""}>Long</option><option value="nano" ${v === "nano" ? "selected" : ""}>Nano</option></select></div>`;
     if (p.kind === "text") return `<div class="fld"><label for="${idp}">${p.label}</label><input type="text" id="${idp}" data-p="${p.key}" value="${esc(v)}"></div>`;
+    if (p.kind === "response") {
+      const n = st.sel && st.graph.nodes.find((x) => x.id === st.sel.id), cr = n && n.params.model && CAT && CAT.community && CAT.community.responses[n.params.model];
+      return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="catalog" ${v !== "community" ? "selected" : ""}>Catalog</option>${cr ? `<option value="community" ${v === "community" ? "selected" : ""}>Community-corrected (${cr.datasets} datasets, ${cr.contributors} groups)</option>` : `<option value="catalog" disabled>Community-corrected: none yet for this model</option>`}</select></div>`;
+    }
     if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(p.mtype || "cpc", v)}</select></div>`;
     return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"></div>`;
   }
@@ -404,13 +408,24 @@
   function setSource(t) { st.source = t; $("dg-src").textContent = t; }
   function loadGraph(g, source, aerosol, apply) {
     st.graph = g; st.sel = null; setSource(source); render(); inspect(); scheduleProbe();
-    document.querySelectorAll(".dg-card").forEach((c) => c.setAttribute("aria-pressed", c.dataset.key === st.templateKey ? "true" : "false"));
+    markTemplate(st.templateKey);
     if (apply) applyGraph(aerosol);
   }
-  $("dg-templates").innerHTML = TEMPLATES.map((t) => `<button type="button" class="dg-card" data-key="${t.key}" aria-pressed="false"><b>${t.name}</b><span>${t.desc}</span></button>`).join("");
-  $("dg-templates").addEventListener("click", (e) => {
-    const b = e.target.closest(".dg-card"); if (!b) return;
-    const t = TEMPLATES.find((x) => x.key === b.dataset.key); st.templateKey = t.key;
+  // templates in one dropdown (instrument systems from the catalog in their own group)
+  const sysKeys = new Set(CAT ? CAT.systems.map((x) => x.key) : []);
+  $("dg-tpl").innerHTML = `<option value="" disabled>Your own diagram</option>` +
+    `<optgroup label="Setups">${TEMPLATES.filter((t) => !sysKeys.has(t.key)).map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join("")}</optgroup>` +
+    (sysKeys.size ? `<optgroup label="Instruments">${TEMPLATES.filter((t) => sysKeys.has(t.key)).map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join("")}</optgroup>` : "");
+  function markTemplate(key) {
+    $("dg-tpl").value = key || "";
+    const t = key && TEMPLATES.find((x) => x.key === key);
+    $("dg-tpl-desc").textContent = t ? t.desc : "Edited or uploaded diagram.";
+  }
+  function togglePop(btn, pop) { const open = pop.hidden; ["dg-upload-pop", "dg-saved-pop"].forEach((id) => { $(id).hidden = true; }); ["dg-upload-btn", "dg-saved-btn"].forEach((id) => $(id).setAttribute("aria-expanded", "false")); pop.hidden = !open; btn.setAttribute("aria-expanded", String(open)); }
+  $("dg-upload-btn").addEventListener("click", () => togglePop($("dg-upload-btn"), $("dg-upload-pop")));
+  $("dg-saved-btn").addEventListener("click", () => togglePop($("dg-saved-btn"), $("dg-saved-pop")));
+  $("dg-tpl").addEventListener("change", () => {
+    const t = TEMPLATES.find((x) => x.key === $("dg-tpl").value); if (!t) return; st.templateKey = t.key;
     window.streamTrack && window.streamTrack("template-" + t.key);
     loadGraph(t.build(), "Template · " + t.name, t.aerosol || [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]], true);
     if (t.notes) { const m = $("dg-applymsg"); m.textContent = (m.textContent ? m.textContent + " " : "") + t.notes; }
@@ -431,8 +446,7 @@
     $("dg-img").src = st.image; $("dg-image-box").hidden = false; $("dg-trace-wrap").hidden = false;
     showRead(sample ? "Check that the image is clear, then select Read with Claude." : "Reading needs Claude, which isn't available in this view. Build the diagram by hand with the schematic as a guide.", !sample);
     $("dg-read").hidden = !sample;
-    setSource("Uploaded · " + f.name); st.templateKey = null;
-    document.querySelectorAll(".dg-card").forEach((c) => c.setAttribute("aria-pressed", "false"));
+    setSource("Uploaded · " + f.name); st.templateKey = null; markTemplate(null);
   }
   function shrink(file) { // JPEG data URL small enough to store with a saved setup
     return new Promise((res) => {
@@ -950,7 +964,7 @@ Rules:
   // ------------------------------------------------------------ start
   st.templateKey = "smps";
   loadGraph(TEMPLATES[0].build(), "Template · SMPS, long DMA", null, false);
-  document.querySelector('.dg-card[data-key="smps"]').setAttribute("aria-pressed", "true");
+  markTemplate("smps");
   $("dg-applymsg").textContent = "This diagram matches the current setup.";
   connectDb();
 })();

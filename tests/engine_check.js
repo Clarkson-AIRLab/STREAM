@@ -96,3 +96,20 @@ console.log("OK");
   if (worst > 0.01) { console.error("FAIL: digital Grimm diameters"); process.exit(1); }
 }
 console.log("OK");
+
+// Retrieval: SMPS + UHSAS data simulated for a known aerosol (n = 1.47), with 5 % scatter, give back that index
+{
+  const logE = (a, b, n) => Array.from({ length: n + 1 }, (_, k) => a * Math.pow(b / a, k / n));
+  const U = C.ops.find((x) => x.id === "dmt-uhsas");
+  const mk = (kind, name, E, x) => Object.assign({ kind, name, lo: E.slice(0, -1), hi: E.slice(1), rh: 0.1 }, x);
+  const meas = [mk("smps", "SMPS", logE(10e-9, 600e-9, 113), {}), mk("ops", "UHSAS", logE(60e-9, 1000e-9, 99), { ops: C.opsJob(C.opsParams(U), "UHSAS") })];
+  const modesT = [[3000, 40e-9, 1.6], [1200, 170e-9, 1.5]];
+  const pr = S.retrieve({ params: { n_re: 1.47 }, meas, predictOnly: true, modes: modesT }).instruments;
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  meas.forEach((m, k) => { m.y = pr[k].pred.map((v) => v * (1 + 0.05 * (2 * rnd() - 1))); });
+  const r = S.retrieve({ params: {}, meas, fit: { n_re: true }, maxModes: 2 });
+  const g = r.ranges.n_re;
+  console.log(`Retrieval, SMPS + UHSAS: n = ${r.theta.n_re.toFixed(3)} (range ${g.lo.toFixed(3)}–${g.hi.toFixed(3)}; truth 1.470), modes at ${r.modes.map((m) => Math.round(m[1] * 1e9)).join(" and ")} nm`);
+  if (Math.abs(r.theta.n_re - 1.47) > 0.01) { console.error("FAIL: retrieved refractive index"); process.exit(1); }
+}
+console.log("OK");

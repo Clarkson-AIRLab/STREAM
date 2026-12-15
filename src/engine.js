@@ -454,7 +454,7 @@
     const apsEff = (a, da) => 1 / (1 + Math.pow(a.d50lo / da, 6)) / (1 + Math.pow(da / a.cut, 6));
     S.apsForward = (cfg, a) => {
       const ph = physics(g, cfg.slip, chiOf(cfg)), segs = a.segments && a.segments.length ? a.segments : S.segmentsFor(a.Q);
-      const nc = apsEdges.length - 1, lne = apsEdges.map(Math.log), sig = Math.log(Math.max(a.res, 1.001));
+      const E2 = a.edges || apsEdges, nc = E2.length - 1, lne = E2.map(Math.log), sig = Math.log(Math.max(a.res, 1.001));
       const rows = Array.from({ length: nc }, () => new Float64Array(nd));
       const qcc = a.Q * 1e6;
       for (let i = 0; i < nd; i++) {
@@ -497,6 +497,25 @@
     };
     S.apsEdges = apsEdges;
 
+    // ---- kernels for retrieval: reported dN/dlog10D in the user's bins from dN/dlnD on the size grid ----
+    // SMPS as reported by its own software: mobility diameter at the DMA humidity, line losses not corrected.
+    S.smpsReportedRows = (cfg, m) => {
+      const ph = physics(g, cfg.slip, chiOf(cfg)), ph1 = physics(g, cfg.slip, 1), segs = m.segments && m.segments.length ? m.segments : S.segmentsFor(m.Q || p.qa);
+      const lnDm = Array.from(d, (di) => { const w = wetState(cfg, p, di, m.rh, g.T); return Math.log(ph1.dFromMobility(ph.mobility(w.d, 1), 1)); });
+      const lo = m.lo.map(Math.log), hi = m.hi.map(Math.log), nc = lo.length, NSUB = 8;
+      const rows = Array.from({ length: nc }, () => new Float64Array(nd));
+      for (let i = 0; i < nd; i++) {
+        const a = i > 0 ? 0.5 * (lnDm[i - 1] + lnDm[i]) : lnDm[i], b = i < nd - 1 ? 0.5 * (lnDm[i] + lnDm[i + 1]) : lnDm[i];
+        if (b < lo[0] || a > hi[nc - 1]) continue;
+        const pen = S.linePen(cfg, ph, d[i], segs);
+        for (let k = 0; k < NSUB; k++) {
+          const x = a + (b - a) * (k + 0.5) / NSUB, c = upperIdx(lo, x) - 1;
+          if (c >= 0 && x < hi[c]) rows[c][i] += pen * dlnd[i] / NSUB / Math.log10(m.hi[c] / m.lo[c]);
+        }
+      }
+      return rows;
+    };
+
     // ---- optical particle spectrometers (UHSAS, POPS, CMASS, ...) ----
     // o = { name, wl: [[λ m, w]], ranges: [[θ1°, θ2°]], cal: [n, k] of the calibration material, dmin, dmax (m),
     //       channels, sig (ln spread of the pulse height), Q (m³/s), t (s), segments, rh, dil }
@@ -507,14 +526,14 @@
     const opsInst = (o) => ({ key: [o.wl.map((v) => v.join(":")).join(","), o.ranges.map((v) => v.join(":")).join(",")].join("/"), wl: o.wl, ranges: o.ranges });
     // fine size grid for the optical response: finer than the instrument channels, so the
     // optical-to-geometric size mapping is resolved (coarser sampling smears or aliases it)
-    const opsGrid = (o) => { const a = o.dmin * 0.35, b = Math.min(o.dmax * 1.6, 40e-6); return logspace(Math.log10(a), Math.log10(b), Math.min(1600, Math.max(400, Math.ceil(Math.log(b / a) / Math.log(1 + 0.25 * (Math.pow(o.dmax / o.dmin, 1 / o.channels) - 1)))))); };
+    const opsGrid = (o) => { const a = o.dmin * 0.35, b = Math.min(o.dmax * 1.6, 40e-6), nch = o.edgesCal ? o.edgesCal.length - 1 : o.channels; return logspace(Math.log10(a), Math.log10(b), Math.min(o.gridMax || 1600, Math.max(o.gridMin || 400, Math.ceil(Math.log(b / a) / Math.log(1 + 0.25 * (Math.pow(o.dmax / o.dmin, 1 / nch) - 1)))))); };
     const monotone = (arr) => { const m = Float64Array.from(arr); for (let i = 1; i < m.length; i++) m[i] = Math.max(m[i], m[i - 1]); return m; };
     // refractive index of a particle grown at rh (volume mixing with water)
     const wetIndex = (cfgG, dDry, rh) => {
       const gf = cfgG === "kappa" ? growthFactor(dDry, p.kappa, rh, g.T) : 1, f = 1 / (gf * gf * gf);
       return { d: dDry * gf, n: f * p.n_re + (1 - f) * WATER_N, k: f * p.n_im };
     };
-    const opsEdges = (o) => Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels));
+    const opsEdges = (o) => o.edgesCal || Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels));
     S.opsThresholds = (o) => {
       const inst = opsInst(o), G = opsGrid(o);
       const R = monotone(Array.from(G, (dd) => opticalSignal(inst, dd, o.cal[0], o.cal[1])));
@@ -543,6 +562,11 @@
           for (let c = c0; c < c1; c++) acc[c] += 0.5 * (erf((T[c + 1] - x) / (Math.SQRT2 * sig)) - erf((T[c] - x) / (Math.SQRT2 * sig)));
         }
         for (let c = 0; c < nc; c++) { const pr = acc[c] / NSUB; if (pr > 1e-9) rows[c][i] = pr * wgt; }
+      }
+      // community-corrected response: measured ÷ predicted, by channel (calibration) size
+      if (o.factor && o.factor.x && o.factor.x.length > 1) {
+        const ed = opsEdges(o), lx = o.factor.x.map(Math.log);
+        rows.forEach((r, c) => { const f = interpLin(lx, o.factor.y, Math.log(Math.sqrt(ed[c] * ed[c + 1]))); for (let i = 0; i < r.length; i++) r[i] *= f; });
       }
       return rows;
     };
@@ -837,6 +861,180 @@
     return S.probe(job.truth, lognormal(S.d, job.modes), job.probe);
   }
 
-  const api = { Setup, run, probe, blockResponse, lognormal, CURRENT, LEGACY, DEFAULT, chargeFraction, gas, physics, tableInterp, growthFactor, mieIntensity, opticalSignal };
+  // ---- retrieval: aerosol properties that best explain several instruments' reported distributions ----
+  // job = { params, meas: [{ kind: "smps"|"aps"|"ops", name, lo: [m], hi: [m], y: [dN/dlog10D, cm⁻³], rh, segments,
+  //   ops: {wl, ranges, cal, sig, Q, t} | aps: {Q, t, d50lo, cut, res}, factor: {x: [m], y: [×]} (community correction) }],
+  //   fit: { n_re, n_im, rho, chi, kappa } (booleans), maxModes (1–3) }
+  // Returns best-fit properties with ranges, lognormal modes, and each instrument's prediction and residuals.
+  const RET_BOUNDS = { n_re: [1.33, 1.75], n_im: [0, 0.12], rho: [700, 3000], chi: [1, 2], kappa: [0, 1.2] };
+  function retrieve(job, progress) {
+    const cfg = Object.assign({}, CURRENT, job.cfg || {});
+    const meas = job.meas.filter((m) => m.lo.length && (job.predictOnly || (m.y && m.y.length === m.lo.length)));
+    if (!meas.length) throw new Error("No instrument data to fit.");
+    const base = Object.assign({}, job.params);
+    const keys = Object.keys(RET_BOUNDS).filter((k) => job.fit && job.fit[k]);
+    const theta0 = { n_re: base.n_re != null ? base.n_re : DEFAULT.n_re, n_im: base.n_im || 0, rho: base.rho != null ? base.rho : DEFAULT.rho, chi: base.chi || 1, kappa: base.kappa != null ? base.kappa : DEFAULT.kappa };
+    let evals = 0;
+    // weights: log residuals, 15% per bin, floor at 1e-3 of each instrument's peak
+    const eps = meas.map((m) => 1e-3 * Math.max(...(m.y || []).filter(Number.isFinite), 1e-9));
+    const SIG = 0.15;
+    const kernels = (th) => {
+      const S = Setup(Object.assign({}, base, th), job.custom);
+      return { S, K: meas.map((m) => {
+        let rows;
+        if (m.kind === "smps") rows = S.smpsReportedRows(cfg, m);
+        else if (m.kind === "aps") { const a = Object.assign({}, m.aps, { edges: m.lo.concat([m.hi[m.hi.length - 1]]), segments: m.segments, rh: m.rh }); rows = S.apsForward(cfg, a).map((r, c) => r.map((v) => v / (a.Q * 1e6 * a.t * Math.log10(m.hi[c] / m.lo[c])))); }
+        else { const o = Object.assign({}, m.ops, { edgesCal: m.lo.concat([m.hi[m.hi.length - 1]]), dmin: m.lo[0], dmax: m.hi[m.hi.length - 1], segments: m.segments, rh: m.rh });
+          rows = S.opsForward(cfg, o).map((r, c) => r.map((v) => v / (o.Q * 1e6 * o.t * Math.log10(m.hi[c] / m.lo[c])))); }
+        if (m.factor) rows = rows.map((r, c) => { const f = interpLin(m.factor.x.map(Math.log), m.factor.y, Math.log(Math.sqrt(m.lo[c] * m.hi[c]))); return r.map((v) => v * f); });
+        return rows;
+      }) };
+    };
+    const predict = (KS, modes) => { const n = lognormal(KS.S.d, modes); return KS.K.map((rows) => rows.map((r) => { let s = 0; for (let i = 0; i < r.length; i++) s += r[i] * n[i]; return s; })); };
+    const chi2Of = (pred) => { let c = 0, nb = 0; meas.forEach((m, j) => m.y.forEach((y, k) => { if (!Number.isFinite(y)) return; const r = Math.log((pred[j][k] + eps[j]) / (Math.max(y, 0) + eps[j])) / SIG; c += r * r; nb++; })); return { c, nb }; };
+    // modes as free parameters: [ln N, ln GMD, ln ln σg] per mode
+    const toModes = (v) => { const out = []; for (let i = 0; i < v.length; i += 3) out.push([Math.exp(v[i]), Math.exp(v[i + 1]), 1 + Math.exp(v[i + 2])]); return out; };
+    // starting modes from the data: number in each decade of reported size
+    const startModes = (M) => {
+      if (job.initModes && job.initModes.length === M) return job.initModes.flatMap(([N, gm, sg]) => [Math.log(N), Math.log(gm), Math.log(sg - 1)]);
+      const centers = [40e-9, 200e-9, 2e-6].slice(0, M);
+      return centers.flatMap((c) => {
+        let N = 0; meas.forEach((m) => m.y.forEach((y, k) => { const dc = Math.sqrt(m.lo[k] * m.hi[k]); if (Number.isFinite(y) && Math.abs(Math.log10(dc / c)) < 0.5) N = Math.max(N, y); }));
+        return [Math.log(Math.max(N, 1e-3) * 0.6), Math.log(c), Math.log(0.6)];
+      });
+    };
+    if (job.predictOnly) { const KS = kernels(Object.assign({}, theta0)); return { instruments: meas.map((m, j) => ({ name: m.name, pred: predict(KS, job.modes)[j] })) }; }
+    // Levenberg–Marquardt on log residuals for the modes, kernels fixed
+    const fitModes = (KS, v0) => {
+      const resid = (v) => { const pred = predict(KS, toModes(v)); const r = []; meas.forEach((m, j) => m.y.forEach((y, k) => { if (Number.isFinite(y)) r.push(Math.log((pred[j][k] + eps[j]) / (Math.max(y, 0) + eps[j])) / SIG); })); return r; };
+      let v = v0.slice(), r = resid(v), c = r.reduce((a, b) => a + b * b, 0), lam = 1e-2;
+      for (let it = 0; it < 60; it++) {
+        const J = v.map((_, q) => { const h = 1e-4, vv = v.slice(); vv[q] += h; const rr = resid(vv); return rr.map((x, i) => (x - r[i]) / h); });
+        const P = v.length, A = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => { let s = 0; for (let i = 0; i < r.length; i++) s += J[a][i] * J[b][i]; return s; }));
+        const gvec = Array.from({ length: P }, (_, a) => { let s = 0; for (let i = 0; i < r.length; i++) s += J[a][i] * r[i]; return -s; });
+        let improved = false;
+        for (let t = 0; t < 8; t++) {
+          const Ad = A.map((row, a) => row.map((x, b) => (a === b ? x * (1 + lam) + 1e-9 : x)));
+          const step = solveLin(Ad, gvec);
+          if (!step) { lam *= 10; continue; }
+          const vn = v.map((x, q) => x + Math.max(-1, Math.min(1, step[q])));
+          for (let q = 2; q < vn.length; q += 3) vn[q] = Math.max(Math.log(0.04), Math.min(Math.log(2.5), vn[q]));  // 1.04 < σg < 3.5
+          const rn = resid(vn), cn = rn.reduce((a, b) => a + b * b, 0);
+          if (cn < c) { v = vn; r = rn; c = cn; lam = Math.max(lam / 3, 1e-6); improved = true; break; }
+          lam *= 10;
+        }
+        if (!improved || lam > 1e8) break;
+      }
+      return { v, c };
+    };
+    // best modes for a property set: 1, 2 and 3 modes, chosen by BIC
+    let warm = {};
+    const evalTheta = (th) => {
+      evals++; if (progress) progress({ evals, th });
+      const KS = kernels(th); let best = null;
+      for (let M = 1; M <= (job.maxModes || 3); M++) {
+        let f = fitModes(KS, warm[M] || startModes(M));
+        if (warm[M]) { const f2 = fitModes(KS, startModes(M)); if (f2.c < f.c) f = f2; }   // fresh start too: keeps χ²(properties) smooth
+        const nb = meas.reduce((a, m) => a + m.y.filter(Number.isFinite).length, 0);
+        const bic = f.c + 3 * M * Math.log(nb);
+        if (!best || bic < best.bic) best = { M, v: f.v, c: f.c, bic, nb };
+        warm[M] = f.v;
+      }
+      return Object.assign(best, { KS });
+    };
+    // properties: Nelder–Mead on properties scaled to [0, 1] within their bounds; all properties move together,
+    // which matters because they trade off (e.g. density against shape factor, index against size)
+    let th = Object.assign({}, theta0), cur = evalTheta(th);
+    const toTh = (u) => { const t2 = Object.assign({}, th); keys.forEach((k, q) => { const [lo, hi] = RET_BOUNDS[k]; t2[k] = lo + (hi - lo) * Math.min(1, Math.max(0, u[q])); }); return t2; };
+    const toU = (t2) => keys.map((k) => { const [lo, hi] = RET_BOUNDS[k]; return (t2[k] - lo) / (hi - lo); });
+    const cache = new Map();
+    const F = (u) => { const uc = u.map((x) => Math.min(1, Math.max(0, x))); const key = uc.map((x) => x.toFixed(4)).join(","); if (cache.has(key)) return cache.get(key);
+      const e = evalTheta(toTh(uc)); const out = { f: e.c + 1e3 * u.reduce((a, x) => a + Math.max(0, -x, x - 1) ** 2, 0), e, u: uc }; cache.set(key, out); return out; };
+    for (let restart = 0, last = Infinity, step = 0.2; restart < 4 && keys.length; restart++, step *= 0.5) {
+      const n = keys.length, u0 = toU(th).map((x) => Math.min(0.97, Math.max(0.03, x)));
+      let simplex = [F(u0)].concat(keys.map((_, q) => { const u = u0.slice(); u[q] += u[q] > 0.6 ? -step : step; return F(u); }));
+      for (let it = 0; it < 60 * n && evals < (job.maxEvals || 400); it++) {
+        simplex.sort((a, b) => a.f - b.f);
+        const best = simplex[0], worst = simplex[n], cen = Array.from({ length: n }, (_, q) => simplex.slice(0, n).reduce((a, v) => a + v.u[q], 0) / n);
+        if (Math.max(...simplex.map((v) => Math.max(...v.u.map((x, q) => Math.abs(x - best.u[q]))))) < 2e-3) break;
+        const at = (t) => cen.map((c, q) => c + t * (worst.u[q] - c));
+        const r = F(at(-1));
+        if (r.f < best.f) { const e2 = F(at(-2)); simplex[n] = e2.f < r.f ? e2 : r; }
+        else if (r.f < simplex[n - 1].f) simplex[n] = r;
+        else { const c2 = F(at(r.f < worst.f ? -0.5 : 0.5)); if (c2.f < Math.min(r.f, worst.f)) simplex[n] = c2;
+          else simplex = simplex.map((v, i) => (i === 0 ? v : F(v.u.map((x, q) => best.u[q] + 0.5 * (x - best.u[q]))))); }
+      }
+      simplex.sort((a, b) => a.f - b.f);
+      th = toTh(simplex[0].u); cur = simplex[0].e;
+      if (last - simplex[0].f < 0.5) break;   // a restart no longer helps
+      last = simplex[0].f;
+    }
+    // joint Levenberg–Marquardt over properties and modes together, started from the search above. It follows the
+    // narrow valleys where properties trade off, and its covariance gives ranges that include those trade-offs.
+    const residAll = (KS, v) => { const pred = predict(KS, toModes(v)); const r = []; meas.forEach((m, j) => m.y.forEach((y, k) => { if (Number.isFinite(y)) r.push(Math.log((pred[j][k] + eps[j]) / (Math.max(y, 0) + eps[j])) / SIG); })); return r; };
+    const ranges = {};
+    let cov = null;
+    if (keys.length) {
+      const nk = keys.length, kcache = new Map();
+      const KSof = (u) => { const key = u.map((x) => x.toFixed(6)).join(","); if (!kcache.has(key)) { evals++; if (progress) progress({ evals }); kcache.set(key, kernels(toTh(u))); } return kcache.get(key); };
+      let u = toU(th), v = cur.v.slice(), KS = cur.KS, r = residAll(KS, v), c = r.reduce((a, b) => a + b * b, 0), lam = 1e-2;
+      const jac = (u, v, KS, r) => {
+        const cols = [];
+        keys.forEach((_, q) => { const h = 2e-3, uu = u.slice(); uu[q] = Math.min(1, uu[q] + h); const dh = uu[q] - u[q] || -h; if (dh < 0) uu[q] = u[q] - h; const rr = residAll(KSof(uu), v); cols.push(rr.map((x, i) => (x - r[i]) / (uu[q] - u[q]))); });
+        v.forEach((_, q) => { const h = 1e-4, vv = v.slice(); vv[q] += h; const rr = residAll(KS, vv); cols.push(rr.map((x, i) => (x - r[i]) / h)); });
+        return cols;
+      };
+      let J = null;
+      for (let it = 0; it < 25 && evals < (job.maxEvals || 600); it++) {
+        J = jac(u, v, KS, r);
+        const P = J.length, A = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => { let s2 = 0; for (let i = 0; i < r.length; i++) s2 += J[a][i] * J[b][i]; return s2; }));
+        const gv = Array.from({ length: P }, (_, a) => { let s2 = 0; for (let i = 0; i < r.length; i++) s2 += J[a][i] * r[i]; return -s2; });
+        let improved = false;
+        for (let t = 0; t < 6; t++) {
+          const step = solveLin(A.map((row, a) => row.map((x, b) => (a === b ? x * (1 + lam) + 1e-9 : x))), gv);
+          if (!step) { lam *= 10; continue; }
+          const un = u.map((x, q) => Math.min(1, Math.max(0, x + Math.max(-0.1, Math.min(0.1, step[q])))));
+          const vn = v.map((x, q) => x + Math.max(-0.5, Math.min(0.5, step[nk + q])));
+          for (let q = 2; q < vn.length; q += 3) vn[q] = Math.max(Math.log(0.04), Math.min(Math.log(2.5), vn[q]));
+          const KSn = KSof(un), rn = residAll(KSn, vn), cn = rn.reduce((a, b) => a + b * b, 0);
+          if (cn < c) { u = un; v = vn; KS = KSn; r = rn; improved = c - cn > 1e-3 * c; c = cn; lam = Math.max(lam / 3, 1e-7); break; }
+          lam *= 8;
+        }
+        if (!improved) break;
+      }
+      th = toTh(u); cur = Object.assign({}, cur, { v, c, KS });
+      // covariance of the scaled properties: scale·(JᵀJ)⁻¹, from the Jacobian at the solution
+      J = jac(u, v, KS, r);
+      const P = J.length, A = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => { let s2 = 0; for (let i = 0; i < r.length; i++) s2 += J[a][i] * J[b][i]; return s2; }));
+      const dof0 = Math.max(1, cur.nb - P), scale0 = Math.max(1, c / dof0);
+      cov = keys.map((_, q) => solveLin(A.map((row) => row.slice()), Array.from({ length: P }, (__, z) => (z === q ? 1 : 0))));
+      keys.forEach((k, q) => {
+        const [lo, hi] = RET_BOUNDS[k], vq = cov[q] ? cov[q][q] * scale0 : NaN;
+        const sd = Number.isFinite(vq) && vq > 0 ? Math.sqrt(vq) * (hi - lo) : Infinity;
+        ranges[k] = { lo: Math.max(lo, th[k] - sd), hi: Math.min(hi, th[k] + sd), sd, constrained: Number.isFinite(sd) && sd < 0.25 * (hi - lo) };
+      });
+    }
+    const dof = Math.max(1, cur.nb - 3 * cur.M - keys.length);
+    const pred = predict(cur.KS, toModes(cur.v));
+    return {
+      theta: th, ranges, modes: toModes(cur.v), chi2: cur.c, nb: cur.nb, dof, redchi2: cur.c / dof, evals, fitted: keys,
+      instruments: meas.map((m, j) => ({ name: m.name, kind: m.kind, model: m.model || null, d: m.lo.map((l, k) => Math.sqrt(l * m.hi[k])), y: m.y, pred: pred[j],
+        ratio: m.y.map((y, k) => (Number.isFinite(y) && pred[j][k] > 0 ? (y + eps[j]) / (pred[j][k] + eps[j]) : NaN)) })),
+      grid: { d: Array.from(cur.KS.S.d), n: Array.from(lognormal(cur.KS.S.d, toModes(cur.v))) },
+    };
+  }
+  function solveLin(A, b) { // Gaussian elimination with partial pivoting
+    const n = b.length, M = A.map((r, i) => r.concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+      let piv = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-14) return null; [M[c], M[piv]] = [M[piv], M[c]];
+      for (let r = c + 1; r < n; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; }
+    return x;
+  }
+
+  const api = { Setup, run, probe, retrieve, blockResponse, lognormal, CURRENT, LEGACY, DEFAULT, chargeFraction, gas, physics, tableInterp, growthFactor, mieIntensity, opticalSignal };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM = api;
 })(typeof self !== "undefined" ? self : this);

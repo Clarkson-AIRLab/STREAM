@@ -122,6 +122,25 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .tblwrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
+.fitrows { display: grid; gap: 6px; margin: 10px 0; }
+.fitrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; }
+.fitrow b { min-width: 9em; }
+.fitrow .delta { margin: 0; }
+.sharebox { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+.fittable td.num { text-align: right; }
+.fittable { margin-bottom: 14px; }
+/* compact (single-screen) view: details hidden until asked for */
+body.compact [data-detail] { display: none !important; }
+body.compact .sec { padding-top: 18px; padding-bottom: 18px; }
+body.compact header.top .lede { display: none; }
+.compact-note { font-size: 0.82rem; color: var(--ink-3, #666); margin: 6px 0 0; }
+body:not(.compact) .compact-note { display: none; }
+.dg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.dg-bar select { max-width: 280px; }
+.dg-bar .delta { margin: 0; flex: 1 1 260px; }
+.dg-pop { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.fitcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.fitcharts .chart { max-width: 620px; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
 th { font: 500 0.7rem/1.2 var(--f-mono); color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
 td.num, th.num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
@@ -285,6 +304,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
     <div class="top-actions">
       <span class="pill warn" title="Model implementations have not yet been checked against experiments">Unvalidated prototype</span>
+      <button type="button" class="btn ghost" id="viewToggle" aria-pressed="false">Detailed view</button>
       <a class="btn ghost" href="#feedback">Send feedback</a>
     </div>
   </header>
@@ -294,21 +314,22 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-diag">Setup diagram</h2>
       <span class="eyebrow" id="dg-src">Template · SMPS, long DMA</span>
     </div>
-    <div class="dg-pick">
-      <div class="dg-pick-col">
-        <span class="eyebrow">Start from a template</span>
-        <div class="dg-cards" id="dg-templates"></div>
-      </div>
-      <div class="dg-pick-col">
-        <span class="eyebrow">Or upload a schematic</span>
-        <label class="dg-drop" id="dg-drop" for="dg-file">
-          <b>Drop an image of your setup here, or choose a file</b>
-          <span>PNG, JPEG, WebP or GIF. A photo of a whiteboard sketch works. Claude reads the instruments and tubing and builds the diagram for you to check.</span>
-          <input type="file" id="dg-file" accept="image/png,image/jpeg,image/webp,image/gif">
-        </label>
-        <span class="eyebrow">Saved setups</span>
-        <div class="dg-saved" id="dg-saved"><div class="empty">Saved setups appear here.</div></div>
-      </div>
+    <div class="dg-bar">
+      <label for="dg-tpl" class="eyebrow">Start from</label>
+      <select id="dg-tpl" aria-describedby="dg-tpl-desc"></select>
+      <button type="button" class="small" id="dg-upload-btn" aria-expanded="false" aria-controls="dg-upload-pop">Upload a schematic…</button>
+      <button type="button" class="small" id="dg-saved-btn" aria-expanded="false" aria-controls="dg-saved-pop">Saved setups</button>
+      <span class="delta" id="dg-tpl-desc"></span>
+    </div>
+    <div class="dg-pop" id="dg-upload-pop" hidden>
+      <label class="dg-drop" id="dg-drop" for="dg-file">
+        <b>Drop an image of your setup here, or choose a file</b>
+        <span>PNG, JPEG, WebP or GIF. A photo of a whiteboard sketch works. Claude reads the instruments and tubing and builds the diagram for you to check.</span>
+        <input type="file" id="dg-file" accept="image/png,image/jpeg,image/webp,image/gif">
+      </label>
+    </div>
+    <div class="dg-pop" id="dg-saved-pop" hidden>
+      <div class="dg-saved" id="dg-saved"><div class="empty">Saved setups appear here.</div></div>
     </div>
 
     <div class="dg-work">
@@ -318,11 +339,11 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
           <button type="button" class="small" id="dg-addbtn">Add</button>
           <button type="button" class="small" id="dg-layout">Tidy layout</button>
           <label class="chk" id="dg-trace-wrap" hidden><input type="checkbox" id="dg-trace"> Show schematic behind</label>
-          <span class="dg-hint">Drag blocks to move. Drag from the dot on a block's right edge to another block to connect them. One block can feed several instruments: drag from its dot again for each.</span>
+          <span class="dg-hint" data-detail>Drag blocks to move. Drag from the dot on a block's right edge to another block to connect them. One block can feed several instruments: drag from its dot again for each.</span>
         </div>
         <div class="dg-scroll"><svg id="dg-svg" viewBox="0 0 960 420" role="img" aria-label="Diagram of the experimental setup"></svg></div>
         <div class="dg-path" id="dg-path"></div>
-        <div class="dg-probe" id="dg-probe">
+        <div class="dg-probe" id="dg-probe" data-detail>
           <div class="sec-head"><h3 id="dg-probe-title">Probe</h3><span class="eyebrow">Truth models · aerosol from the setup values</span></div>
           <p class="delta" id="dg-probe-empty">Select a block or a tube to see the aerosol at that point: at a block's outlet, or at the end of a tube.</p>
           <div id="dg-probe-body" hidden>
@@ -339,7 +360,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
             <p class="dg-fmt">Measured data: a CSV or text file with diameter (nm) in the first column and dN/dlogDp (cm⁻³) in the second, at this point's humidity. A header row is optional; write µm in the header if diameters are in micrometres. The data stay with this block and are saved with the setup.</p>
           </div>
         </div>
-        <details class="dg-tf" id="dg-tf" open>
+        <details class="dg-tf" id="dg-tf" open data-detail>
           <summary><h3 id="dg-tf-title">Transfer function</h3><span class="eyebrow">Truth models · this block alone</span></summary>
           <p class="delta" id="dg-tf-empty">Select a block or a tube to see its transfer function: the fraction of particles of each size that it passes, counts or selects.</p>
           <div id="dg-tf-body" hidden>
@@ -477,7 +498,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-res">Results</h2>
       <span class="eyebrow" id="info"></span>
     </div>
-    <div class="card" id="meas-card">
+    <div class="card" id="meas-card" data-detail>
       <div><h3>Your measured data</h3><p class="delta">Load a measured DMA–CPC scan to invert it with assumptions A and B, and compare it with what this setup should record. Load a reference size distribution from another instrument to check the inversions against it. Files stay in your browser.</p></div>
       <div class="runbar">
         <label class="small filebtn">Load measured scan<input type="file" id="measFile" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
@@ -488,6 +509,36 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       </div>
       <p class="formmsg" id="measMsg" role="status"></p>
       <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the Setup values (voltages, scan time, flows, CPC model) to match the run. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
+    </div>
+    <div class="card" id="fit-card" data-detail>
+      <div><h3>Find the aerosol that explains your instruments</h3><p class="delta">Load what each instrument reported for the same aerosol and period. STREAM finds the size distribution and particle properties that best explain all of them at once, using the setup above (tubing, dryers, humidity, optics). Your data stay in your browser unless you choose to share them.</p></div>
+      <div id="fitRows" class="fitrows"></div>
+      <div class="runbar" id="fitProps"></div>
+      <div class="runbar">
+        <button type="button" id="fitRun">Find aerosol properties</button>
+        <button type="button" class="small" id="fitDemo">Fill with simulated data</button>
+        <span class="delta" id="fitStatus" role="status"></span>
+      </div>
+      <div id="fitOut" hidden>
+        <table class="fittable" id="fitTable"></table>
+        <div class="legend" id="fitLg"></div>
+        <div class="fitcharts"><div class="chart" id="fitChart"></div><div class="chart" id="fitRatio"></div></div>
+        <div class="runbar">
+          <button type="button" class="small" id="fitApply">Use these properties in the Setup</button>
+          <button type="button" class="small" id="fitShare">Share this dataset…</button>
+        </div>
+        <div id="fitShareBox" hidden class="sharebox">
+          <p class="delta">Sharing adds your dataset to STREAM's public collection on GitHub, under a CC BY 4.0 license, so others can test models against it. When several groups' data show the same disagreement for an instrument model, STREAM offers a community-corrected response for that model. You need a GitHub account.</p>
+          <div class="fld"><label for="shName">Your name</label><input id="shName" type="text"></div>
+          <div class="fld"><label for="shOrg">Affiliation</label><input id="shOrg" type="text"></div>
+          <div class="fld"><label for="shSite">Site and dates</label><input id="shSite" type="text" placeholder="e.g. Potsdam NY, 2026-11-03 to 11-05"></div>
+          <div class="fld"><label for="shNote">Notes</label><input id="shNote" type="text" placeholder="aerosol type, conditions, calibrations"></div>
+          <label class="chk"><input type="checkbox" id="shLic"> I may share these data, and agree to release them under CC BY 4.0</label>
+          <div class="runbar"><button type="button" class="small" id="shGo">Download the dataset file and open the upload page</button></div>
+          <p class="formmsg" id="shMsg" role="status"></p>
+        </div>
+      </div>
+      <p class="delta"><b>File format:</b> one file per instrument, as the instrument reports it: lower bin edge, upper bin edge, dN/dlogDp (cm⁻³). Two columns (bin midpoint, dN/dlogDp) also work. Diameters in nm, or µm if the header says so. SMPS in mobility diameter, APS in aerodynamic diameter, optical counters in their own (calibration-particle) diameter. Average over the same period for all instruments.</p>
     </div>
     <div class="results">
       <div class="card">
@@ -508,7 +559,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
   </section>
 
-  <section class="sec" id="models" aria-labelledby="h-models">
+  <section class="sec" id="models" aria-labelledby="h-models" data-detail>
     <div class="sec-head">
       <h2 id="h-models">Models</h2>
       <span class="eyebrow">Truth generates the data · A and B invert it</span>
@@ -523,7 +574,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
   </section>
 
-  <section class="sec" id="library" aria-labelledby="h-lib">
+  <section class="sec" id="library" aria-labelledby="h-lib" data-detail>
     <div class="sec-head">
       <h2 id="h-lib">Community library</h2>
       <span class="pill" id="libstate">Connecting…</span>
@@ -664,7 +715,13 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <span class="privacy">This site counts visits and feature use with GoatCounter, which uses no cookies and collects no personal information. Feedback you choose to send, including your name, goes only to the STREAM team at Clarkson University.</span></footer>
 </div>
 
-<script>// STREAM instrument catalog.
+<script>self.STREAM_COMMUNITY = {
+  "version": 1,
+  "updated": null,
+  "note": "Written by tools/analyze_submissions.js from datasets in data/submissions. Empty until enough datasets show the same pattern.",
+  "responses": {}
+};
+// STREAM instrument catalog.
 //
 // Every commercial instrument model STREAM knows about is one entry in this file (CPCs, optical
 // particle spectrometers, and whole instruments). To add a model,
@@ -855,7 +912,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     const wl = String(prm.wl_nm).trim().toLowerCase() === "white" ? WHITE : [[+prm.wl_nm || 633, 1]];
     const wsum = wl.reduce((a, v) => a + v[1], 0);
     const ranges = String(prm.angles || "").split(/[,;]/).map((r) => r.split(/[-–]/).map(parseFloat)).filter((r) => r.length === 2 && r.every(isFinite) && r[1] > r[0] && r[0] >= 0 && r[1] <= 180);
-    return { name: name || "OPC", wl: wl.map(([l, w]) => [l * 1e-9, w / wsum]), ranges: ranges.length ? ranges : [[30, 150]], cal: [+prm.cal_n || 1.59, 0],
+    return { name: name || "OPC", model: prm.model || null, wl: wl.map(([l, w]) => [l * 1e-9, w / wsum]), ranges: ranges.length ? ranges : [[30, 150]], cal: [+prm.cal_n || 1.59, 0],
       dmin: (+prm.dmin_nm || 100) * 1e-9, dmax: (+prm.dmax_nm || 3000) * 1e-9, channels: Math.max(2, Math.min(200, Math.round(+prm.channels || 32))),
       sig: Math.max(0.005, +prm.sig || 0.08), Q: (+prm.flow_lpm || 0.1) / 60000, t: +prm.sample_s || 10, merge: Math.max(1, Math.round(+prm.merge || 1)) };
   }
@@ -923,7 +980,9 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     return { d50_nm: e.d50_nm, d0_nm: +d0.toFixed(2), tau_s: +tau.toFixed(3), d0from, taufrom };
   }
 
-  const api = { cpc: CPC, ops: OPS, systems: SYSTEMS, cpcParams, opsJob, opsParams };
+  // Community-corrected responses: written by tools/analyze_submissions.js from shared datasets (data/), inlined by build.py
+  const COMMUNITY = (typeof root !== "undefined" && root.STREAM_COMMUNITY) || { responses: {} };
+  const api = { cpc: CPC, ops: OPS, systems: SYSTEMS, cpcParams, opsJob, opsParams, community: COMMUNITY };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM_CATALOG = api;
 })(typeof self !== "undefined" ? self : this);
 </script>
@@ -1383,7 +1442,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     const apsEff = (a, da) => 1 / (1 + Math.pow(a.d50lo / da, 6)) / (1 + Math.pow(da / a.cut, 6));
     S.apsForward = (cfg, a) => {
       const ph = physics(g, cfg.slip, chiOf(cfg)), segs = a.segments && a.segments.length ? a.segments : S.segmentsFor(a.Q);
-      const nc = apsEdges.length - 1, lne = apsEdges.map(Math.log), sig = Math.log(Math.max(a.res, 1.001));
+      const E2 = a.edges || apsEdges, nc = E2.length - 1, lne = E2.map(Math.log), sig = Math.log(Math.max(a.res, 1.001));
       const rows = Array.from({ length: nc }, () => new Float64Array(nd));
       const qcc = a.Q * 1e6;
       for (let i = 0; i < nd; i++) {
@@ -1426,6 +1485,25 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     };
     S.apsEdges = apsEdges;
 
+    // ---- kernels for retrieval: reported dN/dlog10D in the user's bins from dN/dlnD on the size grid ----
+    // SMPS as reported by its own software: mobility diameter at the DMA humidity, line losses not corrected.
+    S.smpsReportedRows = (cfg, m) => {
+      const ph = physics(g, cfg.slip, chiOf(cfg)), ph1 = physics(g, cfg.slip, 1), segs = m.segments && m.segments.length ? m.segments : S.segmentsFor(m.Q || p.qa);
+      const lnDm = Array.from(d, (di) => { const w = wetState(cfg, p, di, m.rh, g.T); return Math.log(ph1.dFromMobility(ph.mobility(w.d, 1), 1)); });
+      const lo = m.lo.map(Math.log), hi = m.hi.map(Math.log), nc = lo.length, NSUB = 8;
+      const rows = Array.from({ length: nc }, () => new Float64Array(nd));
+      for (let i = 0; i < nd; i++) {
+        const a = i > 0 ? 0.5 * (lnDm[i - 1] + lnDm[i]) : lnDm[i], b = i < nd - 1 ? 0.5 * (lnDm[i] + lnDm[i + 1]) : lnDm[i];
+        if (b < lo[0] || a > hi[nc - 1]) continue;
+        const pen = S.linePen(cfg, ph, d[i], segs);
+        for (let k = 0; k < NSUB; k++) {
+          const x = a + (b - a) * (k + 0.5) / NSUB, c = upperIdx(lo, x) - 1;
+          if (c >= 0 && x < hi[c]) rows[c][i] += pen * dlnd[i] / NSUB / Math.log10(m.hi[c] / m.lo[c]);
+        }
+      }
+      return rows;
+    };
+
     // ---- optical particle spectrometers (UHSAS, POPS, CMASS, ...) ----
     // o = { name, wl: [[λ m, w]], ranges: [[θ1°, θ2°]], cal: [n, k] of the calibration material, dmin, dmax (m),
     //       channels, sig (ln spread of the pulse height), Q (m³/s), t (s), segments, rh, dil }
@@ -1436,14 +1514,14 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     const opsInst = (o) => ({ key: [o.wl.map((v) => v.join(":")).join(","), o.ranges.map((v) => v.join(":")).join(",")].join("/"), wl: o.wl, ranges: o.ranges });
     // fine size grid for the optical response: finer than the instrument channels, so the
     // optical-to-geometric size mapping is resolved (coarser sampling smears or aliases it)
-    const opsGrid = (o) => { const a = o.dmin * 0.35, b = Math.min(o.dmax * 1.6, 40e-6); return logspace(Math.log10(a), Math.log10(b), Math.min(1600, Math.max(400, Math.ceil(Math.log(b / a) / Math.log(1 + 0.25 * (Math.pow(o.dmax / o.dmin, 1 / o.channels) - 1)))))); };
+    const opsGrid = (o) => { const a = o.dmin * 0.35, b = Math.min(o.dmax * 1.6, 40e-6), nch = o.edgesCal ? o.edgesCal.length - 1 : o.channels; return logspace(Math.log10(a), Math.log10(b), Math.min(o.gridMax || 1600, Math.max(o.gridMin || 400, Math.ceil(Math.log(b / a) / Math.log(1 + 0.25 * (Math.pow(o.dmax / o.dmin, 1 / nch) - 1)))))); };
     const monotone = (arr) => { const m = Float64Array.from(arr); for (let i = 1; i < m.length; i++) m[i] = Math.max(m[i], m[i - 1]); return m; };
     // refractive index of a particle grown at rh (volume mixing with water)
     const wetIndex = (cfgG, dDry, rh) => {
       const gf = cfgG === "kappa" ? growthFactor(dDry, p.kappa, rh, g.T) : 1, f = 1 / (gf * gf * gf);
       return { d: dDry * gf, n: f * p.n_re + (1 - f) * WATER_N, k: f * p.n_im };
     };
-    const opsEdges = (o) => Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels));
+    const opsEdges = (o) => o.edgesCal || Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels));
     S.opsThresholds = (o) => {
       const inst = opsInst(o), G = opsGrid(o);
       const R = monotone(Array.from(G, (dd) => opticalSignal(inst, dd, o.cal[0], o.cal[1])));
@@ -1472,6 +1550,11 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
           for (let c = c0; c < c1; c++) acc[c] += 0.5 * (erf((T[c + 1] - x) / (Math.SQRT2 * sig)) - erf((T[c] - x) / (Math.SQRT2 * sig)));
         }
         for (let c = 0; c < nc; c++) { const pr = acc[c] / NSUB; if (pr > 1e-9) rows[c][i] = pr * wgt; }
+      }
+      // community-corrected response: measured ÷ predicted, by channel (calibration) size
+      if (o.factor && o.factor.x && o.factor.x.length > 1) {
+        const ed = opsEdges(o), lx = o.factor.x.map(Math.log);
+        rows.forEach((r, c) => { const f = interpLin(lx, o.factor.y, Math.log(Math.sqrt(ed[c] * ed[c + 1]))); for (let i = 0; i < r.length; i++) r[i] *= f; });
       }
       return rows;
     };
@@ -1766,7 +1849,181 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     return S.probe(job.truth, lognormal(S.d, job.modes), job.probe);
   }
 
-  const api = { Setup, run, probe, blockResponse, lognormal, CURRENT, LEGACY, DEFAULT, chargeFraction, gas, physics, tableInterp, growthFactor, mieIntensity, opticalSignal };
+  // ---- retrieval: aerosol properties that best explain several instruments' reported distributions ----
+  // job = { params, meas: [{ kind: "smps"|"aps"|"ops", name, lo: [m], hi: [m], y: [dN/dlog10D, cm⁻³], rh, segments,
+  //   ops: {wl, ranges, cal, sig, Q, t} | aps: {Q, t, d50lo, cut, res}, factor: {x: [m], y: [×]} (community correction) }],
+  //   fit: { n_re, n_im, rho, chi, kappa } (booleans), maxModes (1–3) }
+  // Returns best-fit properties with ranges, lognormal modes, and each instrument's prediction and residuals.
+  const RET_BOUNDS = { n_re: [1.33, 1.75], n_im: [0, 0.12], rho: [700, 3000], chi: [1, 2], kappa: [0, 1.2] };
+  function retrieve(job, progress) {
+    const cfg = Object.assign({}, CURRENT, job.cfg || {});
+    const meas = job.meas.filter((m) => m.lo.length && (job.predictOnly || (m.y && m.y.length === m.lo.length)));
+    if (!meas.length) throw new Error("No instrument data to fit.");
+    const base = Object.assign({}, job.params);
+    const keys = Object.keys(RET_BOUNDS).filter((k) => job.fit && job.fit[k]);
+    const theta0 = { n_re: base.n_re != null ? base.n_re : DEFAULT.n_re, n_im: base.n_im || 0, rho: base.rho != null ? base.rho : DEFAULT.rho, chi: base.chi || 1, kappa: base.kappa != null ? base.kappa : DEFAULT.kappa };
+    let evals = 0;
+    // weights: log residuals, 15% per bin, floor at 1e-3 of each instrument's peak
+    const eps = meas.map((m) => 1e-3 * Math.max(...(m.y || []).filter(Number.isFinite), 1e-9));
+    const SIG = 0.15;
+    const kernels = (th) => {
+      const S = Setup(Object.assign({}, base, th), job.custom);
+      return { S, K: meas.map((m) => {
+        let rows;
+        if (m.kind === "smps") rows = S.smpsReportedRows(cfg, m);
+        else if (m.kind === "aps") { const a = Object.assign({}, m.aps, { edges: m.lo.concat([m.hi[m.hi.length - 1]]), segments: m.segments, rh: m.rh }); rows = S.apsForward(cfg, a).map((r, c) => r.map((v) => v / (a.Q * 1e6 * a.t * Math.log10(m.hi[c] / m.lo[c])))); }
+        else { const o = Object.assign({}, m.ops, { edgesCal: m.lo.concat([m.hi[m.hi.length - 1]]), dmin: m.lo[0], dmax: m.hi[m.hi.length - 1], segments: m.segments, rh: m.rh });
+          rows = S.opsForward(cfg, o).map((r, c) => r.map((v) => v / (o.Q * 1e6 * o.t * Math.log10(m.hi[c] / m.lo[c])))); }
+        if (m.factor) rows = rows.map((r, c) => { const f = interpLin(m.factor.x.map(Math.log), m.factor.y, Math.log(Math.sqrt(m.lo[c] * m.hi[c]))); return r.map((v) => v * f); });
+        return rows;
+      }) };
+    };
+    const predict = (KS, modes) => { const n = lognormal(KS.S.d, modes); return KS.K.map((rows) => rows.map((r) => { let s = 0; for (let i = 0; i < r.length; i++) s += r[i] * n[i]; return s; })); };
+    const chi2Of = (pred) => { let c = 0, nb = 0; meas.forEach((m, j) => m.y.forEach((y, k) => { if (!Number.isFinite(y)) return; const r = Math.log((pred[j][k] + eps[j]) / (Math.max(y, 0) + eps[j])) / SIG; c += r * r; nb++; })); return { c, nb }; };
+    // modes as free parameters: [ln N, ln GMD, ln ln σg] per mode
+    const toModes = (v) => { const out = []; for (let i = 0; i < v.length; i += 3) out.push([Math.exp(v[i]), Math.exp(v[i + 1]), 1 + Math.exp(v[i + 2])]); return out; };
+    // starting modes from the data: number in each decade of reported size
+    const startModes = (M) => {
+      if (job.initModes && job.initModes.length === M) return job.initModes.flatMap(([N, gm, sg]) => [Math.log(N), Math.log(gm), Math.log(sg - 1)]);
+      const centers = [40e-9, 200e-9, 2e-6].slice(0, M);
+      return centers.flatMap((c) => {
+        let N = 0; meas.forEach((m) => m.y.forEach((y, k) => { const dc = Math.sqrt(m.lo[k] * m.hi[k]); if (Number.isFinite(y) && Math.abs(Math.log10(dc / c)) < 0.5) N = Math.max(N, y); }));
+        return [Math.log(Math.max(N, 1e-3) * 0.6), Math.log(c), Math.log(0.6)];
+      });
+    };
+    if (job.predictOnly) { const KS = kernels(Object.assign({}, theta0)); return { instruments: meas.map((m, j) => ({ name: m.name, pred: predict(KS, job.modes)[j] })) }; }
+    // Levenberg–Marquardt on log residuals for the modes, kernels fixed
+    const fitModes = (KS, v0) => {
+      const resid = (v) => { const pred = predict(KS, toModes(v)); const r = []; meas.forEach((m, j) => m.y.forEach((y, k) => { if (Number.isFinite(y)) r.push(Math.log((pred[j][k] + eps[j]) / (Math.max(y, 0) + eps[j])) / SIG); })); return r; };
+      let v = v0.slice(), r = resid(v), c = r.reduce((a, b) => a + b * b, 0), lam = 1e-2;
+      for (let it = 0; it < 60; it++) {
+        const J = v.map((_, q) => { const h = 1e-4, vv = v.slice(); vv[q] += h; const rr = resid(vv); return rr.map((x, i) => (x - r[i]) / h); });
+        const P = v.length, A = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => { let s = 0; for (let i = 0; i < r.length; i++) s += J[a][i] * J[b][i]; return s; }));
+        const gvec = Array.from({ length: P }, (_, a) => { let s = 0; for (let i = 0; i < r.length; i++) s += J[a][i] * r[i]; return -s; });
+        let improved = false;
+        for (let t = 0; t < 8; t++) {
+          const Ad = A.map((row, a) => row.map((x, b) => (a === b ? x * (1 + lam) + 1e-9 : x)));
+          const step = solveLin(Ad, gvec);
+          if (!step) { lam *= 10; continue; }
+          const vn = v.map((x, q) => x + Math.max(-1, Math.min(1, step[q])));
+          for (let q = 2; q < vn.length; q += 3) vn[q] = Math.max(Math.log(0.04), Math.min(Math.log(2.5), vn[q]));  // 1.04 < σg < 3.5
+          const rn = resid(vn), cn = rn.reduce((a, b) => a + b * b, 0);
+          if (cn < c) { v = vn; r = rn; c = cn; lam = Math.max(lam / 3, 1e-6); improved = true; break; }
+          lam *= 10;
+        }
+        if (!improved || lam > 1e8) break;
+      }
+      return { v, c };
+    };
+    // best modes for a property set: 1, 2 and 3 modes, chosen by BIC
+    let warm = {};
+    const evalTheta = (th) => {
+      evals++; if (progress) progress({ evals, th });
+      const KS = kernels(th); let best = null;
+      for (let M = 1; M <= (job.maxModes || 3); M++) {
+        let f = fitModes(KS, warm[M] || startModes(M));
+        if (warm[M]) { const f2 = fitModes(KS, startModes(M)); if (f2.c < f.c) f = f2; }   // fresh start too: keeps χ²(properties) smooth
+        const nb = meas.reduce((a, m) => a + m.y.filter(Number.isFinite).length, 0);
+        const bic = f.c + 3 * M * Math.log(nb);
+        if (!best || bic < best.bic) best = { M, v: f.v, c: f.c, bic, nb };
+        warm[M] = f.v;
+      }
+      return Object.assign(best, { KS });
+    };
+    // properties: Nelder–Mead on properties scaled to [0, 1] within their bounds; all properties move together,
+    // which matters because they trade off (e.g. density against shape factor, index against size)
+    let th = Object.assign({}, theta0), cur = evalTheta(th);
+    const toTh = (u) => { const t2 = Object.assign({}, th); keys.forEach((k, q) => { const [lo, hi] = RET_BOUNDS[k]; t2[k] = lo + (hi - lo) * Math.min(1, Math.max(0, u[q])); }); return t2; };
+    const toU = (t2) => keys.map((k) => { const [lo, hi] = RET_BOUNDS[k]; return (t2[k] - lo) / (hi - lo); });
+    const cache = new Map();
+    const F = (u) => { const uc = u.map((x) => Math.min(1, Math.max(0, x))); const key = uc.map((x) => x.toFixed(4)).join(","); if (cache.has(key)) return cache.get(key);
+      const e = evalTheta(toTh(uc)); const out = { f: e.c + 1e3 * u.reduce((a, x) => a + Math.max(0, -x, x - 1) ** 2, 0), e, u: uc }; cache.set(key, out); return out; };
+    for (let restart = 0, last = Infinity, step = 0.2; restart < 4 && keys.length; restart++, step *= 0.5) {
+      const n = keys.length, u0 = toU(th).map((x) => Math.min(0.97, Math.max(0.03, x)));
+      let simplex = [F(u0)].concat(keys.map((_, q) => { const u = u0.slice(); u[q] += u[q] > 0.6 ? -step : step; return F(u); }));
+      for (let it = 0; it < 60 * n && evals < (job.maxEvals || 400); it++) {
+        simplex.sort((a, b) => a.f - b.f);
+        const best = simplex[0], worst = simplex[n], cen = Array.from({ length: n }, (_, q) => simplex.slice(0, n).reduce((a, v) => a + v.u[q], 0) / n);
+        if (Math.max(...simplex.map((v) => Math.max(...v.u.map((x, q) => Math.abs(x - best.u[q]))))) < 2e-3) break;
+        const at = (t) => cen.map((c, q) => c + t * (worst.u[q] - c));
+        const r = F(at(-1));
+        if (r.f < best.f) { const e2 = F(at(-2)); simplex[n] = e2.f < r.f ? e2 : r; }
+        else if (r.f < simplex[n - 1].f) simplex[n] = r;
+        else { const c2 = F(at(r.f < worst.f ? -0.5 : 0.5)); if (c2.f < Math.min(r.f, worst.f)) simplex[n] = c2;
+          else simplex = simplex.map((v, i) => (i === 0 ? v : F(v.u.map((x, q) => best.u[q] + 0.5 * (x - best.u[q]))))); }
+      }
+      simplex.sort((a, b) => a.f - b.f);
+      th = toTh(simplex[0].u); cur = simplex[0].e;
+      if (last - simplex[0].f < 0.5) break;   // a restart no longer helps
+      last = simplex[0].f;
+    }
+    // joint Levenberg–Marquardt over properties and modes together, started from the search above. It follows the
+    // narrow valleys where properties trade off, and its covariance gives ranges that include those trade-offs.
+    const residAll = (KS, v) => { const pred = predict(KS, toModes(v)); const r = []; meas.forEach((m, j) => m.y.forEach((y, k) => { if (Number.isFinite(y)) r.push(Math.log((pred[j][k] + eps[j]) / (Math.max(y, 0) + eps[j])) / SIG); })); return r; };
+    const ranges = {};
+    let cov = null;
+    if (keys.length) {
+      const nk = keys.length, kcache = new Map();
+      const KSof = (u) => { const key = u.map((x) => x.toFixed(6)).join(","); if (!kcache.has(key)) { evals++; if (progress) progress({ evals }); kcache.set(key, kernels(toTh(u))); } return kcache.get(key); };
+      let u = toU(th), v = cur.v.slice(), KS = cur.KS, r = residAll(KS, v), c = r.reduce((a, b) => a + b * b, 0), lam = 1e-2;
+      const jac = (u, v, KS, r) => {
+        const cols = [];
+        keys.forEach((_, q) => { const h = 2e-3, uu = u.slice(); uu[q] = Math.min(1, uu[q] + h); const dh = uu[q] - u[q] || -h; if (dh < 0) uu[q] = u[q] - h; const rr = residAll(KSof(uu), v); cols.push(rr.map((x, i) => (x - r[i]) / (uu[q] - u[q]))); });
+        v.forEach((_, q) => { const h = 1e-4, vv = v.slice(); vv[q] += h; const rr = residAll(KS, vv); cols.push(rr.map((x, i) => (x - r[i]) / h)); });
+        return cols;
+      };
+      let J = null;
+      for (let it = 0; it < 25 && evals < (job.maxEvals || 600); it++) {
+        J = jac(u, v, KS, r);
+        const P = J.length, A = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => { let s2 = 0; for (let i = 0; i < r.length; i++) s2 += J[a][i] * J[b][i]; return s2; }));
+        const gv = Array.from({ length: P }, (_, a) => { let s2 = 0; for (let i = 0; i < r.length; i++) s2 += J[a][i] * r[i]; return -s2; });
+        let improved = false;
+        for (let t = 0; t < 6; t++) {
+          const step = solveLin(A.map((row, a) => row.map((x, b) => (a === b ? x * (1 + lam) + 1e-9 : x))), gv);
+          if (!step) { lam *= 10; continue; }
+          const un = u.map((x, q) => Math.min(1, Math.max(0, x + Math.max(-0.1, Math.min(0.1, step[q])))));
+          const vn = v.map((x, q) => x + Math.max(-0.5, Math.min(0.5, step[nk + q])));
+          for (let q = 2; q < vn.length; q += 3) vn[q] = Math.max(Math.log(0.04), Math.min(Math.log(2.5), vn[q]));
+          const KSn = KSof(un), rn = residAll(KSn, vn), cn = rn.reduce((a, b) => a + b * b, 0);
+          if (cn < c) { u = un; v = vn; KS = KSn; r = rn; improved = c - cn > 1e-3 * c; c = cn; lam = Math.max(lam / 3, 1e-7); break; }
+          lam *= 8;
+        }
+        if (!improved) break;
+      }
+      th = toTh(u); cur = Object.assign({}, cur, { v, c, KS });
+      // covariance of the scaled properties: scale·(JᵀJ)⁻¹, from the Jacobian at the solution
+      J = jac(u, v, KS, r);
+      const P = J.length, A = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => { let s2 = 0; for (let i = 0; i < r.length; i++) s2 += J[a][i] * J[b][i]; return s2; }));
+      const dof0 = Math.max(1, cur.nb - P), scale0 = Math.max(1, c / dof0);
+      cov = keys.map((_, q) => solveLin(A.map((row) => row.slice()), Array.from({ length: P }, (__, z) => (z === q ? 1 : 0))));
+      keys.forEach((k, q) => {
+        const [lo, hi] = RET_BOUNDS[k], vq = cov[q] ? cov[q][q] * scale0 : NaN;
+        const sd = Number.isFinite(vq) && vq > 0 ? Math.sqrt(vq) * (hi - lo) : Infinity;
+        ranges[k] = { lo: Math.max(lo, th[k] - sd), hi: Math.min(hi, th[k] + sd), sd, constrained: Number.isFinite(sd) && sd < 0.25 * (hi - lo) };
+      });
+    }
+    const dof = Math.max(1, cur.nb - 3 * cur.M - keys.length);
+    const pred = predict(cur.KS, toModes(cur.v));
+    return {
+      theta: th, ranges, modes: toModes(cur.v), chi2: cur.c, nb: cur.nb, dof, redchi2: cur.c / dof, evals, fitted: keys,
+      instruments: meas.map((m, j) => ({ name: m.name, kind: m.kind, model: m.model || null, d: m.lo.map((l, k) => Math.sqrt(l * m.hi[k])), y: m.y, pred: pred[j],
+        ratio: m.y.map((y, k) => (Number.isFinite(y) && pred[j][k] > 0 ? (y + eps[j]) / (pred[j][k] + eps[j]) : NaN)) })),
+      grid: { d: Array.from(cur.KS.S.d), n: Array.from(lognormal(cur.KS.S.d, toModes(cur.v))) },
+    };
+  }
+  function solveLin(A, b) { // Gaussian elimination with partial pivoting
+    const n = b.length, M = A.map((r, i) => r.concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+      let piv = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-14) return null; [M[c], M[piv]] = [M[piv], M[c]];
+      for (let r = c + 1; r < n; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; }
+    return x;
+  }
+
+  const api = { Setup, run, probe, retrieve, blockResponse, lognormal, CURRENT, LEGACY, DEFAULT, chargeFraction, gas, physics, tableInterp, growthFactor, mieIntensity, opticalSignal };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM = api;
 })(typeof self !== "undefined" ? self : this);
 </script>
@@ -2017,7 +2274,12 @@ window.STREAM_SITE = {
       p.segments = D.smps.segments; p.rh_inst = D.smps.rh == null ? p.rh_src : D.smps.rh; p.dil = D.smps.dil;
       if (D.smps.impactorQ) p.impactor_Q = D.smps.impactorQ;
       if (apsBase && D.aps) aps = Object.assign({}, apsBase, { segments: D.aps.segments, rh: D.aps.rh == null ? p.rh_src : D.aps.rh, dil: D.aps.dil });
-      if (CATL) ops = (D.ops || []).map((o) => Object.assign(CATL.opsJob(o.params, o.label), { segments: o.segments, rh: o.rh == null ? p.rh_src : o.rh, dil: o.dil }));
+      if (CATL) ops = (D.ops || []).map((o) => {
+        const j2 = Object.assign(CATL.opsJob(o.params, o.label), { segments: o.segments, rh: o.rh == null ? p.rh_src : o.rh, dil: o.dil });
+        const cr = o.params.response === "community" && o.params.model && CATL.community.responses[o.params.model];
+        if (cr) j2.factor = { x: cr.x_nm.map((v) => v * 1e-9), y: cr.factor };
+        return j2;
+      });
     } else {
       const shared = p.qa + (apsBase ? apsBase.Q : 0);
       const segs = [{ L: p.line_L, D: p.line_Dt, Q: shared, bends: p.line_bends, rh: p.rh_src }];
@@ -2443,7 +2705,200 @@ window.STREAM_SITE = {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" })); a.download = "stream-example-scan.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
 
+  // ------------------------------------------------------------ fit aerosol properties to several instruments
+  const fit = { data: {}, last: null, worker: null, id: 0 };
+  // instruments in the current setup, with what the engine needs to model what each one reports
+  function fitInstruments() {
+    if (!lastRun) return [];
+    const j = lastRun.job, p = j.params, out = [{ key: "smps", kind: "smps", name: "SMPS (mobility)", rh: p.rh_inst, segments: p.segments, Q: p.qa }];
+    if (j.aps) out.push({ key: "aps", kind: "aps", name: "APS (aerodynamic)", rh: j.aps.rh, segments: j.aps.segments, aps: { Q: j.aps.Q, t: j.aps.t, d50lo: j.aps.d50lo, cut: j.aps.cut, res: j.aps.res } });
+    (j.ops || []).forEach((o, k) => {
+      const ops = Object.assign({}, o); const factor = ops.factor || null; delete ops.factor; delete ops.segments; delete ops.edgesCal;
+      out.push({ key: "ops" + k + ":" + o.name, kind: "ops", name: o.name + " (optical)", model: o.model, rh: o.rh, segments: o.segments, ops, factor });
+    });
+    return out;
+  }
+  function readBins(text) {
+    const rows = [], head = [];
+    text.split(/\r?\n/).forEach((line) => {
+      const L = line.trim(); if (!L) return;
+      const parts = L.split(/[,;\t]|\s+/).filter(Boolean).map(parseFloat);
+      if (parts.length < 2 || parts.slice(0, 2).some((v) => !isFinite(v))) { if (!rows.length) head.push(L.toLowerCase()); return; }
+      rows.push(parts);
+    });
+    const um = /µm|\bum\b|micron/.test(head.join(" ")), u = um ? 1e-6 : 1e-9;
+    let lo, hi, y;
+    if (rows.length && rows.every((r) => r.length >= 3 && isFinite(r[2]) && r[1] > r[0])) { lo = rows.map((r) => r[0] * u); hi = rows.map((r) => r[1] * u); y = rows.map((r) => r[2]); }
+    else {   // midpoints: edges at geometric means between neighbours
+      const mid = rows.map((r) => r[0] * u); y = rows.map((r) => r[1]);
+      const e = mid.map((v, i) => (i === 0 ? v / Math.sqrt(mid[1] / v) : Math.sqrt(mid[i - 1] * v))); e.push(mid[mid.length - 1] * Math.sqrt(mid[mid.length - 1] / mid[mid.length - 2]));
+      lo = e.slice(0, -1); hi = e.slice(1);
+    }
+    const ord = lo.map((v, i) => i).sort((a, b) => lo[a] - lo[b]);
+    return { lo: ord.map((i) => lo[i]), hi: ord.map((i) => hi[i]), y: ord.map((i) => (isFinite(y[i]) ? y[i] : NaN)) };
+  }
+  const PROPS = [
+    ["n_re", "Refractive index", (I) => I.some((i) => i.kind === "ops"), "needs an optical counter"],
+    ["n_im", "Absorption (imaginary index)", (I) => I.filter((i) => i.kind === "ops").length >= 2, "needs two optical counters"],
+    ["rho", "Density", (I) => I.some((i) => i.kind === "aps") && I.some((i) => i.kind !== "aps"), "needs an APS and another instrument"],
+    ["chi", "Shape factor", (I) => I.some((i) => i.kind === "aps") && I.some((i) => i.kind === "smps"), "needs an APS and an SMPS"],
+    ["kappa", "Hygroscopicity κ", (I) => { const r = I.map((i) => i.rh || 0); return Math.max(...r) - Math.min(...r) > 0.2; }, "needs instruments at different humidity"],
+  ];
+  function renderFitRows() {
+    const I = fitInstruments();
+    $("fitRows").innerHTML = I.length ? I.map((ins, k) => {
+      const dat = fit.data[ins.key], comm = ins.model && CAT && CAT.community && CAT.community.responses[ins.model];
+      return `<div class="fitrow"><b>${esc(ins.name)}</b><label class="small filebtn">${dat ? "Replace" : "Load data"}<input type="file" data-k="${esc(ins.key)}" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+        ${dat ? `<span class="delta">${dat.lo.length} bins, ${Math.round(dat.lo[0] * 1e9)}–${Math.round(dat.hi[dat.hi.length - 1] * 1e9)} nm${dat.simulated ? ", simulated" : ""}</span><button type="button" class="small" data-rm="${esc(ins.key)}">Remove</button>` : `<span class="delta">no data</span>`}
+        ${comm ? `<label class="chk"><input type="checkbox" data-comm="${esc(ins.key)}" ${fit.data[ins.key] && fit.data[ins.key].comm ? "checked" : ""}> community-corrected response (${comm.datasets} datasets)</label>` : ""}</div>`;
+    }).join("") : `<p class="delta">Run the simulation first; the instruments come from the setup.</p>`;
+    const have = I.filter((i) => fit.data[i.key]);
+    $("fitProps").innerHTML = `<span class="delta">Fit:</span> <label class="chk"><input type="checkbox" checked disabled> Size distribution (1–3 modes)</label>` +
+      PROPS.map(([k, lab, ok, why]) => { const can = ok(have); return `<label class="chk" title="${can ? "" : esc(why)}"><input type="checkbox" id="fp-${k}" ${can ? (fit["sel_" + k] !== false ? "checked" : "") : "disabled"}> ${lab}${can ? "" : ` <small>(${why})</small>`}</label>`; }).join(" ");
+    $("fitRows").querySelectorAll("input[type=file]").forEach((inp) => inp.addEventListener("change", async (ev) => {
+      const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+      try { const b = readBins(await f.text()); if (b.lo.length < 3) throw new Error("Couldn't find at least three bins."); b.file = f.name; fit.data[inp.dataset.k] = b; $("fitStatus").textContent = ""; }
+      catch (err) { $("fitStatus").textContent = `${f.name}: ${err.message}`; }
+      renderFitRows();
+    }));
+    $("fitRows").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { delete fit.data[b.dataset.rm]; renderFitRows(); }));
+    $("fitRows").querySelectorAll("[data-comm]").forEach((b) => b.addEventListener("change", () => { if (fit.data[b.dataset.comm]) fit.data[b.dataset.comm].comm = b.checked; }));
+    PROPS.forEach(([k]) => { const el = $("fp-" + k); if (el && !el.disabled) el.addEventListener("change", () => { fit["sel_" + k] = el.checked; }); });
+  }
+  function fitWorker() {
+    if (fit.worker) return fit.worker;
+    const src = engineSrc + "\nself.onmessage = function (e) { try { const r = self.STREAM.retrieve(e.data.job, (pr) => self.postMessage({ id: e.data.id, progress: pr })); self.postMessage({ ok: true, id: e.data.id, r }); } catch (err) { self.postMessage({ ok: false, id: e.data.id, error: String(err && err.message || err) }); } };";
+    try { fit.worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { fit.worker = null; }
+    return fit.worker;
+  }
+  function measFor(I) {
+    return I.filter((i) => fit.data[i.key]).map((i) => {
+      const d = fit.data[i.key], comm = i.model && CAT && CAT.community && CAT.community.responses[i.model];
+      const factor = d.comm && comm ? { x: comm.x_nm.map((v) => v * 1e-9), y: comm.factor } : null;
+      return Object.assign({}, i, { lo: d.lo, hi: d.hi, y: d.y, factor });
+    });
+  }
+  function retrieveJob(extra) {
+    const p = Object.assign({}, lastRun.job.params);
+    return Object.assign({ params: p, custom: lastRun.job.custom, maxModes: 3, maxEvals: 400 }, extra);
+  }
+  function runRetrieve(job, done) {
+    const w = fitWorker(), id = ++fit.id;
+    if (!w) { try { done(null, (new Function("self", engineSrc + "\nreturn self.STREAM;"))({}).retrieve(job)); } catch (e) { done(e.message); } return; }
+    w.onmessage = (e) => { if (e.data.id !== fit.id) return; if (e.data.progress) { $("fitStatus").textContent = `Working… ${e.data.progress.evals} model evaluations`; return; } e.data.ok ? done(null, e.data.r) : done(e.data.error); };
+    w.postMessage({ id, job });
+  }
+  $("fitDemo").addEventListener("click", () => {
+    if (!lastRun) return;
+    const I = fitInstruments(), demoEdges = { smps: [10e-9, 600e-9, 113], aps: null };
+    const meas = I.map((i) => {
+      let lo, hi;
+      if (i.kind === "smps") { const E = Array.from({ length: 114 }, (_, k) => 10e-9 * Math.pow(60, k / 113)); lo = E.slice(0, -1); hi = E.slice(1); }
+      else if (i.kind === "aps") { const E = Array.from({ length: 52 }, (_, k) => 0.523e-6 * Math.pow(10, k / 32)); lo = E.slice(0, -1); hi = E.slice(1); }
+      else { const o = i.ops, E = Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels)); lo = E.slice(0, -1); hi = E.slice(1); }
+      return Object.assign({}, i, { lo, hi });
+    });
+    $("fitStatus").textContent = "Simulating what each instrument would report for the Setup aerosol…";
+    runRetrieve(retrieveJob({ predictOnly: true, meas, modes: lastRun.job.modes }), (err, r) => {
+      if (err) { $("fitStatus").textContent = "Couldn't simulate: " + err; return; }
+      let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      meas.forEach((m, k) => { fit.data[m.key] = { lo: m.lo, hi: m.hi, y: r.instruments[k].pred.map((v) => v * (1 + 0.08 * (2 * rnd() - 1))), simulated: true, file: "simulated" }; });
+      $("fitStatus").textContent = "Filled with what this setup would report, with 8% scatter. Change the Setup aerosol and run the fit to see whether it finds the original again.";
+      renderFitRows();
+    });
+  });
+  $("fitRun").addEventListener("click", () => {
+    if (!lastRun) return;
+    const meas = measFor(fitInstruments());
+    if (!meas.length) { $("fitStatus").textContent = "Load data for at least one instrument."; return; }
+    const fitSel = {}; PROPS.forEach(([k]) => { const el = $("fp-" + k); fitSel[k] = !!(el && el.checked && !el.disabled); });
+    $("fitRun").disabled = true; $("fitStatus").textContent = "Working…";
+    window.streamTrack && window.streamTrack("retrieve");
+    const t0 = performance.now();
+    runRetrieve(retrieveJob({ meas, fit: fitSel }), (err, r) => {
+      $("fitRun").disabled = false;
+      if (err) { $("fitStatus").textContent = "The fit failed: " + err; return; }
+      fit.last = { r, meas, fitSel };
+      $("fitStatus").textContent = `Done in ${Math.round((performance.now() - t0) / 1000)} s (${r.evals} model evaluations).`;
+      renderFit(r);
+    });
+  });
+  const PROP_FMT = { n_re: (v) => v.toFixed(3), n_im: (v) => v.toFixed(3), rho: (v) => Math.round(v) + " kg/m³", chi: (v) => v.toFixed(2), kappa: (v) => v.toFixed(2) };
+  function renderFit(r) {
+    $("fitOut").hidden = false;
+    const names = Object.fromEntries(PROPS.map(([k, lab]) => [k, lab]));
+    let h = `<thead><tr><th>Property</th><th class="num">Best fit</th><th class="num">Range (±1σ)</th><th></th></tr></thead><tbody>`;
+    r.fitted.forEach((k) => { const g = r.ranges[k] || {}; h += `<tr><td>${esc(names[k])}</td><td class="num">${PROP_FMT[k](r.theta[k])}</td><td class="num">${g.constrained ? `${PROP_FMT[k](g.lo)} – ${PROP_FMT[k](g.hi)}` : "—"}</td><td>${g.constrained ? "" : "<span class='delta'>not constrained by these data</span>"}</td></tr>`; });
+    r.modes.forEach((m, i) => { h += `<tr><td>Mode ${i + 1}</td><td class="num">${m[0] >= 10 ? Math.round(m[0]).toLocaleString() : m[0].toPrecision(2)} cm⁻³</td><td class="num">${m[1] < 1e-6 ? Math.round(m[1] * 1e9) + " nm" : (m[1] * 1e6).toFixed(2) + " µm"}, σg ${m[2].toFixed(2)}</td><td></td></tr>`; });
+    h += `<tr><td>Fit quality</td><td class="num">χ²/dof ${r.redchi2.toFixed(2)}</td><td></td><td class="delta">${r.redchi2 > 3 ? "Worse than 15% scatter per bin: the instruments disagree in a way these properties can't explain. See the ratio plot." : "Consistent with about 15% scatter per bin."}</td></tr></tbody>`;
+    $("fitTable").innerHTML = h;
+    const cols = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "var(--s-truth)", "#8a6d3b", "#5b8a3b"];
+    legend($("fitLg"), r.instruments.map((ins, k) => ({ name: `${ins.name}: data (dots), fit (line)`, color: cols[k % cols.length] })).concat([{ name: "Fitted aerosol, dry particle size", color: "var(--ink-3)", cls: "dash" }]));
+    const series = [], allY = [], LN10 = Math.log(10);
+    r.instruments.forEach((ins, k) => {
+      const x = ins.d.map((v) => v * 1e9), c = cols[k % cols.length];
+      const ok = x.map((_, i) => i).filter((i) => ins.y[i] > 0);
+      series.push({ name: ins.name + " data", x: ok.map((i) => x[i]), y: ok.map((i) => ins.y[i]), color: c, width: 0, noLine: true, markers: true, at: (v) => interpLog(x, ins.y, v) });
+      series.push({ name: ins.name + " fit", x, y: ins.pred, color: c, width: 1.5, at: (v) => interpLog(x, ins.pred, v) });
+      ok.forEach((i) => allY.push(ins.y[i]));
+    });
+    const gx = r.grid.d.map((v) => v * 1e9), gy = r.grid.n.map((v) => v * LN10);
+    series.push({ name: "Fitted aerosol", x: gx, y: gy, color: "var(--ink-3)", dash: true, width: 1, at: (v) => interpLog(gx, gy, v) });
+    const ymax = Math.max(...allY) * 3, ymin = Math.max(ymax * 1e-6, Math.min(...allY.filter((v) => v > 0)) / 3);
+    const decs = []; for (let e = Math.floor(Math.log10(ymin)); e <= Math.ceil(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
+    drawChart($("fitChart"), { label: "Instrument data and fit", x: { domain: [5, 20000], log: true, ticks: [10, 100, 1000, 10000], title: "Diameter as each instrument reports it (nm)", fmt: (v) => v + " nm" },
+      y: { domain: [ymin, ymax], log: true, ticks: decs, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) }, series });
+    const rs = r.instruments.map((ins, k) => { const x = ins.d.map((v) => v * 1e9), ok = x.map((_, i) => i).filter((i) => isFinite(ins.ratio[i])); return { name: ins.name, x: ok.map((i) => x[i]), y: ok.map((i) => ins.ratio[i]), color: cols[k % cols.length], width: 1, markers: true, at: (v) => interpLog(ok.map((i) => x[i]), ok.map((i) => ins.ratio[i]), v) }; });
+    drawChart($("fitRatio"), { label: "Measured divided by fitted", x: { domain: [5, 20000], log: true, ticks: [10, 100, 1000, 10000], title: "Diameter as each instrument reports it (nm)", fmt: (v) => v + " nm" },
+      y: { domain: [0.25, 4], log: true, ticks: [0.25, 0.5, 1, 2, 4], title: "Measured ÷ fitted", fmtv: (v) => v.toFixed(2) }, series: rs });
+  }
+  $("fitApply").addEventListener("click", () => {
+    const r = fit.last && fit.last.r; if (!r) return;
+    const set = (id, v) => { if ($(id) && v != null && isFinite(v)) $(id).value = +(+v).toPrecision(4); };
+    set("nre", r.theta.n_re); set("nim", r.theta.n_im); set("rho", r.theta.rho); set("chi", r.theta.chi); set("kappa", r.theta.kappa);
+    [1, 2, 3].forEach((k) => { const m = r.modes[k - 1]; set(`m${k}N`, m ? m[0] : 0); if (m) { set(`m${k}G`, m[1] * 1e9); set(`m${k}S`, m[2]); } });
+    go(); $("fitStatus").textContent = "The Setup now uses the fitted aerosol.";
+  });
+  $("fitShare").addEventListener("click", () => { $("fitShareBox").hidden = !$("fitShareBox").hidden; });
+  $("shGo").addEventListener("click", () => {
+    const L = fit.last; if (!L) return;
+    if (!$("shLic").checked) { msg("shMsg", "Tick the license box to share.", true); return; }
+    if (L.meas.some((m) => fit.data[m.key] && fit.data[m.key].simulated)) { msg("shMsg", "This dataset contains simulated data. Share measured data only.", true); return; }
+    const today = new Date().toISOString().slice(0, 10), slug = ($("shOrg").value || $("shName").value || "dataset").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "dataset";
+    const sub = {
+      format: "stream-submission/1", submitted: today, license: "CC-BY-4.0",
+      contributor: { name: $("shName").value.trim(), affiliation: $("shOrg").value.trim() }, site: $("shSite").value.trim(), notes: $("shNote").value.trim(),
+      setup: { params: lastRun.job.params, diagram: state.diagramGraph || null },
+      instruments: L.meas.map((m) => ({ name: m.name, kind: m.kind, model: m.model || null, rh: m.rh, segments: m.segments || null, ops: m.ops || null, aps: m.aps || null,
+        lo_m: m.lo, hi_m: m.hi, dNdlogDp_cm3: m.y, file: (fit.data[m.key] || {}).file || null })),
+      fit: { fitted: L.r.fitted, theta: L.r.theta, ranges: Object.fromEntries(Object.entries(L.r.ranges).map(([k, v]) => [k, { lo: v.lo, hi: v.hi }])), modes: L.r.modes, redchi2: L.r.redchi2 },
+    };
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(sub, null, 1)], { type: "application/json" })); a.download = `${today}-${slug}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    window.open("https://github.com/Clarkson-AIRLab/STREAM/upload/main/data/submissions", "_blank", "noopener");
+    msg("shMsg", `Saved ${today}-${slug}.json. On the GitHub page that opened, drag the file in and choose "Create a new branch and start a pull request". A maintainer reviews it before it joins the collection.`);
+    window.streamTrack && window.streamTrack("share-dataset");
+  });
+
+  // ------------------------------------------------------------ compact (single-screen) and detailed views
+  document.querySelectorAll("#train .stage").forEach((st2, i) => { if (i > 0) st2.setAttribute("data-detail", ""); });
+  (() => { const n = document.createElement("p"); n.className = "compact-note"; n.textContent = "Showing the aerosol only. Use Detailed view for the tubing, DMA, CPC, APS and optical settings, your measured data, and the model choices."; $("train").after(n); })();
+  function setView(detailed, save) {
+    document.body.classList.toggle("compact", !detailed);
+    $("viewToggle").setAttribute("aria-pressed", String(detailed));
+    $("viewToggle").textContent = detailed ? "Compact view" : "Detailed view";
+    if (save) { try { localStorage.setItem("stream.view", detailed ? "detailed" : "compact"); } catch (e) { /* storage unavailable */ } }
+  }
+  let savedView = null; try { savedView = localStorage.getItem("stream.view"); } catch (e) { savedView = null; }
+  setView(savedView === "detailed", false);
+  $("viewToggle").addEventListener("click", () => { setView(document.body.classList.contains("compact"), true); window.streamTrack && window.streamTrack("view-toggle"); });
+  // following a link to something hidden in the compact view opens the detailed view
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]'); if (!a || !document.body.classList.contains("compact")) return;
+    const t = document.querySelector(a.getAttribute("href")); if (t && t.closest("[data-detail]")) setView(true, true);
+  });
+
   const onRun = [];
+  onRun.push(renderFitRows);
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,
     readJob, drawChart, legend, interpLog, niceTicks, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
   renderLedger();
@@ -2525,7 +2980,7 @@ window.STREAM_SITE = {
     opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     ops: { label: "Optical spectrometer", sim: "yes", params: [Object.assign(P("model", "Model", "", "", "model"), { mtype: "ops" }), P("wl_nm", "Light, nm or white", "", "633", "text"), P("angles", "Collection angles", "°", "30-150", "text"),
       P("cal_n", "Calibration index", "", 1.59), P("dmin_nm", "Smallest size", "nm", 100), P("dmax_nm", "Largest size", "nm", 3000), P("channels", "Channels", "", 32), P("sig", "Pulse spread σ (ln)", "", 0.08),
-      P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10), P("merge", "Merge every n channels", "", 1)] },
+      P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10), P("merge", "Merge every n channels", "", 1), P("response", "Response", "", "catalog", "response")] },
     aps: { label: "APS", sim: "yes", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("sample_s", "Sample time", "s", 20), P("d50_lo_um", "Lower d50", "µm", 0.6), P("cut_um", "Inlet cut", "µm", 15), P("res", "Resolution σg", "", 1.05)] },
     electrometer: { label: "Electrometer", sim: "no", params: [] },
     filter: { label: "Filter", sim: "no", params: [] },
@@ -2745,6 +3200,10 @@ window.STREAM_SITE = {
   function fieldHtml(p, v, idp) {
     if (p.kind === "column") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="long" ${v === "long" ? "selected" : ""}>Long</option><option value="nano" ${v === "nano" ? "selected" : ""}>Nano</option></select></div>`;
     if (p.kind === "text") return `<div class="fld"><label for="${idp}">${p.label}</label><input type="text" id="${idp}" data-p="${p.key}" value="${esc(v)}"></div>`;
+    if (p.kind === "response") {
+      const n = st.sel && st.graph.nodes.find((x) => x.id === st.sel.id), cr = n && n.params.model && CAT && CAT.community && CAT.community.responses[n.params.model];
+      return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="catalog" ${v !== "community" ? "selected" : ""}>Catalog</option>${cr ? `<option value="community" ${v === "community" ? "selected" : ""}>Community-corrected (${cr.datasets} datasets, ${cr.contributors} groups)</option>` : `<option value="catalog" disabled>Community-corrected: none yet for this model</option>`}</select></div>`;
+    }
     if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(p.mtype || "cpc", v)}</select></div>`;
     return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"></div>`;
   }
@@ -2859,13 +3318,24 @@ window.STREAM_SITE = {
   function setSource(t) { st.source = t; $("dg-src").textContent = t; }
   function loadGraph(g, source, aerosol, apply) {
     st.graph = g; st.sel = null; setSource(source); render(); inspect(); scheduleProbe();
-    document.querySelectorAll(".dg-card").forEach((c) => c.setAttribute("aria-pressed", c.dataset.key === st.templateKey ? "true" : "false"));
+    markTemplate(st.templateKey);
     if (apply) applyGraph(aerosol);
   }
-  $("dg-templates").innerHTML = TEMPLATES.map((t) => `<button type="button" class="dg-card" data-key="${t.key}" aria-pressed="false"><b>${t.name}</b><span>${t.desc}</span></button>`).join("");
-  $("dg-templates").addEventListener("click", (e) => {
-    const b = e.target.closest(".dg-card"); if (!b) return;
-    const t = TEMPLATES.find((x) => x.key === b.dataset.key); st.templateKey = t.key;
+  // templates in one dropdown (instrument systems from the catalog in their own group)
+  const sysKeys = new Set(CAT ? CAT.systems.map((x) => x.key) : []);
+  $("dg-tpl").innerHTML = `<option value="" disabled>Your own diagram</option>` +
+    `<optgroup label="Setups">${TEMPLATES.filter((t) => !sysKeys.has(t.key)).map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join("")}</optgroup>` +
+    (sysKeys.size ? `<optgroup label="Instruments">${TEMPLATES.filter((t) => sysKeys.has(t.key)).map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join("")}</optgroup>` : "");
+  function markTemplate(key) {
+    $("dg-tpl").value = key || "";
+    const t = key && TEMPLATES.find((x) => x.key === key);
+    $("dg-tpl-desc").textContent = t ? t.desc : "Edited or uploaded diagram.";
+  }
+  function togglePop(btn, pop) { const open = pop.hidden; ["dg-upload-pop", "dg-saved-pop"].forEach((id) => { $(id).hidden = true; }); ["dg-upload-btn", "dg-saved-btn"].forEach((id) => $(id).setAttribute("aria-expanded", "false")); pop.hidden = !open; btn.setAttribute("aria-expanded", String(open)); }
+  $("dg-upload-btn").addEventListener("click", () => togglePop($("dg-upload-btn"), $("dg-upload-pop")));
+  $("dg-saved-btn").addEventListener("click", () => togglePop($("dg-saved-btn"), $("dg-saved-pop")));
+  $("dg-tpl").addEventListener("change", () => {
+    const t = TEMPLATES.find((x) => x.key === $("dg-tpl").value); if (!t) return; st.templateKey = t.key;
     window.streamTrack && window.streamTrack("template-" + t.key);
     loadGraph(t.build(), "Template · " + t.name, t.aerosol || [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]], true);
     if (t.notes) { const m = $("dg-applymsg"); m.textContent = (m.textContent ? m.textContent + " " : "") + t.notes; }
@@ -2886,8 +3356,7 @@ window.STREAM_SITE = {
     $("dg-img").src = st.image; $("dg-image-box").hidden = false; $("dg-trace-wrap").hidden = false;
     showRead(sample ? "Check that the image is clear, then select Read with Claude." : "Reading needs Claude, which isn't available in this view. Build the diagram by hand with the schematic as a guide.", !sample);
     $("dg-read").hidden = !sample;
-    setSource("Uploaded · " + f.name); st.templateKey = null;
-    document.querySelectorAll(".dg-card").forEach((c) => c.setAttribute("aria-pressed", "false"));
+    setSource("Uploaded · " + f.name); st.templateKey = null; markTemplate(null);
   }
   function shrink(file) { // JPEG data URL small enough to store with a saved setup
     return new Promise((res) => {
@@ -3405,7 +3874,7 @@ Rules:
   // ------------------------------------------------------------ start
   st.templateKey = "smps";
   loadGraph(TEMPLATES[0].build(), "Template · SMPS, long DMA", null, false);
-  document.querySelector('.dg-card[data-key="smps"]').setAttribute("aria-pressed", "true");
+  markTemplate("smps");
   $("dg-applymsg").textContent = "This diagram matches the current setup.";
   connectDb();
 })();
