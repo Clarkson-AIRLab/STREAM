@@ -26,19 +26,20 @@ Done (Dec 14, 2026):
   (rolled back): owners see their streams, scans and setups; other users and
   visitors see nothing private; the token hash cannot be read.
 
-Still to do in the dashboard (needs a person signed in):
-1. **Sign-in with GitHub.**
-   - GitHub: Clarkson-AIRLab organization → Settings → Developer settings →
-     OAuth Apps → New OAuth App. Homepage
-     `https://clarkson-airlab.github.io/STREAM`; callback
-     `https://nsqwcgivsbbscwpmakev.supabase.co/auth/v1/callback`.
-   - Supabase: Authentication → Sign In / Providers → GitHub → paste the
-     client ID and secret → enable.
-   - Authentication → URL Configuration: Site URL
-     `https://clarkson-airlab.github.io/STREAM/`; add the same under Redirect URLs.
-   - ORCID is not built in; it can be added later as a custom OpenID Connect provider.
-2. **Private live channels.** Realtime → Settings: turn off *Allow public
-   access*, so live scans go only to people allowed to read the stream.
+Also done (Dec 14, 2026):
+- Realtime: public access to channels is off, so live scans go only to
+  people allowed to read the stream;
+- Auth URL configuration: Site URL `https://clarkson-airlab.github.io/STREAM/`,
+  redirect URLs `https://clarkson-airlab.github.io/STREAM/**`;
+- GitHub OAuth app "STREAM (Clarkson AIRLab)" registered under the
+  Clarkson-AIRLab organization (client ID `Ov23liqDlgSXZdoPHxzR`, callback
+  `https://nsqwcgivsbbscwpmakev.supabase.co/auth/v1/callback`).
+
+Still to do by a person: generate the GitHub app's client secret
+(Clarkson-AIRLab → Settings → Developer settings → OAuth Apps → STREAM →
+Generate a new client secret), paste it into Supabase under Authentication →
+Sign In / Providers → GitHub, and save. Keep the secret out of the repository.
+ORCID is not built in; it can be added later as a custom OpenID Connect provider.
 
 To set up a new project from scratch instead, apply the files in
 `migrations/` in order (SQL Editor or `supabase db push`), enable `pg_cron`
