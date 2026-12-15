@@ -203,7 +203,7 @@
     { key: "smps-optical", name: "SMPS + UHSAS, POPS, CMASS", maker: "",
       desc: "Dried sample split to an SMPS and three optical spectrometers, to compare optical and mobility sizing of the same aerosol.",
       aerosol: [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]],
-      notes: "Optical sizes depend on refractive index. Set the aerosol's refractive index in the Setup values, and compare inversion A (calibration-particle sizes, as the instruments report) with B (the aerosol's own index).",
+      notes: "Optical sizes depend on refractive index. Set the aerosol's refractive index on the aerosol source block, and compare inversion A (calibration-particle sizes, as the instruments report) with B (the aerosol's own index).",
       sources: [],
       nodes: [
         { k: "s", type: "source", label: "Aerosol source", x: 80, y: 200, params: { rh_pct: 60 } },

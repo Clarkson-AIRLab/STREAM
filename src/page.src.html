@@ -258,7 +258,18 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
   </dialog>
 
 <!--DIAGRAM_HTML-->
-  <section class="sec" id="values" aria-labelledby="h-setup">
+  <section class="sec simbar" id="simbar" aria-label="Run the simulation">
+    <div class="runbar">
+      <button class="primary" id="run" type="button">Run simulation</button>
+      <label class="chk">Temperature <input id="temp" type="number" value="23" step="1" style="width:64px"> °C</label>
+      <label class="chk"><input type="checkbox" id="noise" checked> Counting noise</label>
+      <label class="chk">Seed <input id="seed" type="number" value="1" step="1" min="1" style="width:56px"></label>
+      <span class="status" id="status">Loading…</span>
+    </div>
+    <p class="delta">The setup comes from the diagram above: select blocks and tubes to change them, then Apply to setup.</p>
+  </section>
+  <!-- Holds the values the simulation reads. The diagram fills them on Apply; not shown. -->
+  <section class="sec" id="values" aria-labelledby="h-setup" hidden>
     <div class="sec-head">
       <h2 id="h-setup">Setup values</h2>
       <span class="eyebrow">aerosol → line → impactor → neutralizer → scanning DMA → CPC</span>
@@ -304,7 +315,6 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <div class="stage">
         <div class="name"><b>Neutralizer</b><span>bipolar</span></div>
         <div class="fld"><label for="kmax">Charges tracked</label><input id="kmax" type="number" value="6" step="1" min="1" max="8"></div>
-        <div class="fld"><label for="temp">Temperature <small>°C</small></label><input id="temp" type="number" value="23" step="1"></div>
       </div>
       <div class="stage">
         <div class="name"><b>DMA</b><span>long column</span></div>
@@ -341,12 +351,6 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <p class="delta">More than one, or your own optics: add Optical spectrometer blocks in the diagram.</p>
       </div>
     </div>
-    <div class="runbar">
-      <button class="primary" id="run" type="button">Run simulation</button>
-      <label class="chk"><input type="checkbox" id="noise" checked> Counting noise</label>
-      <label class="chk">Seed <input id="seed" type="number" value="1" step="1" min="1" style="width:56px"></label>
-      <span class="status" id="status">Loading…</span>
-    </div>
   </section>
 
   <section class="sec" id="results" aria-labelledby="h-res">
@@ -364,7 +368,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <button type="button" class="small" id="measEx">Download an example scan file</button>
       </div>
       <p class="formmsg" id="measMsg" role="status"></p>
-      <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the Setup values (voltages, scan time, flows, CPC model) to match the run. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
+      <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the DMA and CPC blocks in the diagram (voltages, scan time, flows, CPC model) to match the run, then Apply. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
     </div>
     <div class="card" id="fit-card" data-detail>
       <div><h3>Find the aerosol that explains your instruments</h3><p class="delta">Load what each instrument reported for the same aerosol and period. STREAM finds the size distribution and particle properties that best explain all of them at once, using the setup above (tubing, dryers, humidity, optics). Your data stay in your browser unless you choose to share them.</p></div>
@@ -380,7 +384,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <div class="legend" id="fitLg"></div>
         <div class="fitcharts"><div class="chart" id="fitChart"></div><div class="chart" id="fitRatio"></div></div>
         <div class="runbar">
-          <button type="button" class="small" id="fitApply">Use these properties in the Setup</button>
+          <button type="button" class="small" id="fitApply">Use these properties in the setup</button>
           <button type="button" class="small" id="fitShare">Share this dataset…</button>
         </div>
         <div id="fitShareBox" hidden class="sharebox">
@@ -959,7 +963,7 @@ window.STREAM_SITE = {
     const meas = !!r.measured, ref = state.reference;
     const smpsOff = !!(state.diagram && !state.diagram.smps);       // the diagram has no DMA–CPC train
     $("c2card").hidden = smpsOff;
-    $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol entered in the Setup values for comparison" : "Input aerosol and the two inversions of the same simulated counts";
+    $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol set on the source block for comparison" : "Input aerosol and the two inversions of the same simulated counts";
     $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
     const ymax = Math.max(...truthLog, ...(smpsOff ? [] : A.y.concat(B.y)), ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
@@ -1424,7 +1428,8 @@ window.STREAM_SITE = {
     const set = (id, v) => { if ($(id) && v != null && isFinite(v)) $(id).value = +(+v).toPrecision(4); };
     set("nre", r.theta.n_re); set("nim", r.theta.n_im); set("rho", r.theta.rho); set("chi", r.theta.chi); set("kappa", r.theta.kappa);
     [1, 2, 3].forEach((k) => { const m = r.modes[k - 1]; set(`m${k}N`, m ? m[0] : 0); if (m) { set(`m${k}G`, m[1] * 1e9); set(`m${k}S`, m[2]); } });
-    go(); $("fitStatus").textContent = "The Setup now uses the fitted aerosol.";
+    if (window.StreamDiagram) window.StreamDiagram.setSourceAerosol({ n_re: r.theta.n_re, n_im: r.theta.n_im, rho: r.theta.rho, chi: r.theta.chi, kappa: r.theta.kappa, modes: r.modes });
+    go(); $("fitStatus").textContent = "The setup now uses the fitted aerosol, and the aerosol source block shows it.";
   });
   $("fitShare").addEventListener("click", () => { $("fitShareBox").hidden = !$("fitShareBox").hidden; });
   $("shGo").addEventListener("click", () => {
