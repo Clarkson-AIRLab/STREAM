@@ -392,14 +392,17 @@
       grp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select({ kind: "node", id: n.id }); } });
     });
     renderPath(pl);
+    saveLast();
   }
   function renderPath(pl) {
     const box = $("dg-path");
     if (!pl.ok) { box.innerHTML = pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join(""); $("dg-summary").innerHTML = ""; $("dg-apply").disabled = true; return; }
-    $("dg-apply").disabled = false;
+    const flowBad = pl.flow.issues.length > 0 && !st.ignoreFlow;
+    $("dg-apply").disabled = flowBad;
     const pathLine = (label, p) => `<span>${label}: ${p.nodes.map((n) => esc(n.label)).join(" → ")}</span>`;
     box.innerHTML = (pl.path ? pathLine("SMPS path", pl.path) : "") + (pl.apsPath ? pathLine("APS path", pl.apsPath) : "") + pl.opsPaths.map((op) => pathLine("Optical path", op)).join("") + (pl.cpcPath ? pathLine("CPC path", pl.cpcPath) : "")
-      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
+      + pl.flow.issues.map((i) => `<span class="warn flow">Flow: ${esc(i.text)}</span>`).join("")
+      + (pl.flow.issues.length ? (st.ignoreFlow ? `<span class="warn flow">Running anyway: the simulation assumes each block gets the flow it needs.</span>` : `<span class="warn flow">Fix the flows to run this setup, or <button type="button" class="small" id="dg-flowignore">run anyway</button> (the simulation then assumes each block gets the flow it needs).</span>`) : "") + pl.flow.info.map((i) => `<span>Flow: ${esc(i.text)}</span>`).join("")
       + pl.notes.map((t) => `<span class="warn">${esc(t)}</span>`).join("");
     const v = pl.values;
     const B = v.branches;
@@ -456,8 +459,9 @@
     const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null, material: null };
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
   }
+  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Apply to setup or Run simulation."; } });
   function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
-  function changed(reinspect) { st.dirty = true; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
+  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
@@ -603,6 +607,7 @@
   const setv = (id, v) => { if (v != null && isFinite(v)) $(id).value = +(+v).toPrecision(6); };
   function applyGraph(aerosol) {
     const pl = plan(st.graph); if (!pl.ok) { $("dg-applymsg").textContent = pl.notes[0]; $("dg-applymsg").className = "formmsg err"; return false; }
+    if (pl.flow.issues.length && !st.ignoreFlow && !aerosol) { $("dg-applymsg").textContent = "The flows don't match: " + pl.flow.issues[0].text; $("dg-applymsg").className = "formmsg err"; return false; }
     const v = pl.values;
     setv("lineL", v.lineL); setv("lineD", v.lineD); setv("lineB", v.lineB); setv("dil", v.dil);
     if (v.impactor) { setv("impD", v.impactor.d50); setv("impS", v.impactor.s); if (v.impactor.nz) setv("impNz", v.impactor.nz); }
@@ -636,7 +641,7 @@
       if (cur === "none" || (cur === "stk50" && !v.impactor.nz)) UI.state.cfg[c].impactor = v.impactor.nz ? "stk50" : "logistic";
     });
     UI.renderLedger(); UI.schedule();
-    st.dirty = false;
+    st.dirty = false; saveLast();
     $("dg-applymsg").textContent = "Applied. The setup fields and results below now follow this diagram."; $("dg-applymsg").className = "formmsg ok";
     return true;
   }
@@ -646,6 +651,7 @@
     if (!ev.target.closest || !ev.target.closest("#run") || !st.dirty) return;
     const pl = plan(st.graph);
     if (!pl.ok) { ev.stopImmediatePropagation(); $("status").textContent = "Fix the diagram first: " + pl.notes[0]; document.getElementById("diagram").scrollIntoView({ behavior: "smooth" }); return; }
+    if (pl.flow.issues.length && !st.ignoreFlow) { ev.stopImmediatePropagation(); $("status").textContent = "Not run: the flows in the diagram don't match. " + pl.flow.issues[0].text; document.getElementById("dg-path").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     applyGraph();
   }, true);
 
@@ -1656,10 +1662,49 @@ Rules:
     newTimer = setTimeout(() => { if (b.dataset.mode === "undo") { undoGraph = null; reset(); } }, 20000);
   });
 
+  // ------------------------------------------------------------ remember the last setup in this browser
+  const LAST_KEY = "stream.lastSetup.v1";
+  let saveTimer = null, restoring = false;
+  function saveLast() {
+    if (restoring || !st.graph) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const sim = { temp: $("temp") ? $("temp").value : null, noise: $("noise") ? $("noise").checked : null, seed: $("seed") ? $("seed").value : null };
+      const base = { v: 1, savedAt: new Date().toISOString(), source: st.source, templateKey: st.templateKey, applied: !st.dirty, ignoreFlow: !!st.ignoreFlow, sim };
+      const tries = [
+        Object.assign({}, base, { graph: st.graph, image: st.image && st.image.length < 1.5e6 ? st.image : null }),
+        Object.assign({}, base, { graph: st.graph, image: null }),
+        Object.assign({}, base, { graph: { nodes: st.graph.nodes.map((n) => Object.assign({}, n, { meas: null })), edges: st.graph.edges.map((e) => Object.assign({}, e, { meas: null })) }, image: null, droppedMeasured: true }),
+      ];
+      for (const t of tries) { try { localStorage.setItem(LAST_KEY, JSON.stringify(t)); return; } catch (e) { /* too large for this browser: try a smaller copy */ } }
+    }, 400);
+  }
+  ["temp", "noise", "seed"].forEach((id) => { if ($(id)) $(id).addEventListener("change", saveLast); });
+  function loadLast() {
+    try { const o = JSON.parse(localStorage.getItem(LAST_KEY) || "null"); return o && o.v === 1 && o.graph && Array.isArray(o.graph.nodes) && o.graph.nodes.length ? o : null; } catch (e) { return null; }
+  }
+
   // ------------------------------------------------------------ start
-  st.templateKey = "smps";
-  loadGraph(TEMPLATES[0].build(), "Template · SMPS, long DMA", null, false);
-  markTemplate("smps");
-  $("dg-applymsg").textContent = "This diagram matches the current setup.";
+  const last = loadLast();
+  if (last) {
+    restoring = true;
+    if (last.sim) { if (last.sim.temp != null && $("temp")) $("temp").value = last.sim.temp; if (last.sim.noise != null && $("noise")) $("noise").checked = last.sim.noise; if (last.sim.seed != null && $("seed")) $("seed").value = last.sim.seed; }
+    st.templateKey = last.templateKey || null; st.image = last.image || null;
+    $("dg-image-box").hidden = !st.image; $("dg-trace-wrap").hidden = !st.image; if (st.image) $("dg-img").src = st.image;
+    loadGraph(last.graph, last.source || "Your last setup", null, false);
+    st.ignoreFlow = !!last.ignoreFlow;
+    // a raw DMA scan attached to a CPC goes back into Results
+    last.graph.nodes.forEach((n) => (n.meas || []).forEach((m) => { if (m.kind === "scan" && m.scan) UI.setMeasured(m.scan); }));
+    restoring = false;
+    const applied = applyGraph() !== false;          // results follow the restored diagram when it can run
+    st.dirty = !applied; render();
+    $("dg-applymsg").textContent = `Restored your last setup (saved ${new Date(last.savedAt).toLocaleString()}).` + (applied ? " The results below use it." : " Apply to setup or Run simulation to use it.") + (last.droppedMeasured ? " Its measured data were too large to keep in this browser." : "");
+    $("dg-applymsg").className = "formmsg";
+  } else {
+    st.templateKey = "smps";
+    loadGraph(TEMPLATES[0].build(), "Template · SMPS, long DMA", null, false);
+    markTemplate("smps");
+    $("dg-applymsg").textContent = "This diagram matches the current setup.";
+  }
   connectDb();
 })();

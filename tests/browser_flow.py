@@ -79,7 +79,7 @@ async def main():
         check("splitter exhausts the extra 2 L/min, no warning", "2 L/min leaves through the exhaust line" in path and await pg.locator("#dg-path .warn.flow").count() == 0, path)
         await node(pg, "Flow splitter").click()
         await pg.select_option("#dgi-p-exhaust", "no"); await pg.wait_for_timeout(300)
-        check("without an exhaust the excess comes back", await pg.locator("#dg-path .warn.flow").count() == 1)
+        check("without an exhaust the excess comes back", await pg.locator("#dg-path .warn.flow", has_text="Flow:").count() == 1)
         await pg.select_option("#dgi-p-exhaust", "yes"); await pg.wait_for_timeout(200)
 
         # units and material on a tube
