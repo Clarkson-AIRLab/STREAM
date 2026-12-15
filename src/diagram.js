@@ -32,7 +32,7 @@
   function modelInfo(n) {
     const m = findModel(n.type, n.params.model);
     const upBtn = `<label class="small filebtn">Upload a ${n.type === "source" ? "source" : "model"} file<input type="file" id="dgi-upmodel" accept=".txt,.json,text/plain,application/json"></label>`;
-    if (!m) return `<p class="delta">${n.type === "source" ? "Pick a generator to fill in its output and particle properties, or enter your own. Blank fields keep the Setup values." : "Pick a model to fill in its values, or enter your own."}</p><div class="runbar"><button type="button" class="small" id="dgi-savemodel">Save as my ${n.type === "source" ? "source" : "model"}</button>${upBtn}</div><p class="formmsg" id="dgi-modelmsg"></p>`;
+    if (!m) return `<p class="delta">${n.type === "source" ? "Pick a generator to fill in its output and particle properties, or enter your own. A blank field keeps the value shown in grey, which the simulation uses now." : "Pick a model to fill in its values, or enter your own."}</p><div class="runbar"><button type="button" class="small" id="dgi-savemodel">Save as my ${n.type === "source" ? "source" : "model"}</button>${upBtn}</div><p class="formmsg" id="dgi-modelmsg"></p>`;
     const fmtN = (x) => x >= 1e4 ? x.toExponential(0).replace("e+", "e") : x;
     let bits, derived = "";
     if (n.type === "cpc") {
@@ -457,9 +457,11 @@
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
   }
   function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
-  function changed(reinspect) { st.dirty = true; $("dg-applymsg").textContent = "Diagram changed. Apply to update the simulation."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
+  function changed(reinspect) { st.dirty = true; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
   // ------------------------------------------------------------ inspector
+  // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
+  const SRC_FIELDS = { m1N: "m1N", m1G: "m1G", m1S: "m1S", m2N: "m2N", m2G: "m2G", m2S: "m2S", m3N: "m3N", m3G: "m3G", m3S: "m3S", rho: "rho", n_re: "nre", n_im: "nim", chi: "chi", kappa: "kappa" };
   function fieldHtml(p, v, idp) {
     if (p.kind === "column") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="long" ${v === "long" ? "selected" : ""}>Long</option><option value="nano" ${v === "nano" ? "selected" : ""}>Nano</option></select></div>`;
     if (p.kind === "text") return `<div class="fld"><label for="${idp}">${p.label}</label><input type="text" id="${idp}" data-p="${p.key}" value="${esc(v)}"></div>`;
@@ -470,7 +472,9 @@
     if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(p.mtype || "cpc", v)}</select></div>`;
     if (p.kind === "exhaust") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="yes" ${v !== "no" ? "selected" : ""}>Yes: extra flow leaves here</option><option value="no" ${v === "no" ? "selected" : ""}>No: all flow goes to the outlets</option></select></div>`;
     const q = qtyOf(p.unit, p.key), unit = q ? U[q] : p.unit;
-    return `<div class="fld"><label for="${idp}">${p.label}${unit ? ` <small>${unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(toDisp(v, q))}"${p.def == null ? ` placeholder="Setup value"` : ""}></div>`;
+    const inUse = SRC_FIELDS[p.key] && $(SRC_FIELDS[p.key]) ? $(SRC_FIELDS[p.key]).value : "";
+    const ph = p.def != null ? "" : p.key === "flow_lpm" ? "what is drawn" : inUse !== "" ? esc(toDisp(inUse, q)) : "";
+    return `<div class="fld"><label for="${idp}">${p.label}${unit ? ` <small>${unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(toDisp(v, q))}"${ph ? ` placeholder="${ph}"` : ""}></div>`;
   }
   function wireModelButtons(n) {
     const save = $("dgi-savemodel"), dl = $("dgi-dlmodel"), rm = $("dgi-rmmodel");
@@ -637,6 +641,13 @@
     return true;
   }
   $("dg-apply").addEventListener("click", () => { window.streamTrack && window.streamTrack("diagram-apply"); applyGraph(); });
+  // Run simulation applies any diagram changes first (capture phase, before the page's own Run handler)
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest || !ev.target.closest("#run") || !st.dirty) return;
+    const pl = plan(st.graph);
+    if (!pl.ok) { ev.stopImmediatePropagation(); $("status").textContent = "Fix the diagram first: " + pl.notes[0]; document.getElementById("diagram").scrollIntoView({ behavior: "smooth" }); return; }
+    applyGraph();
+  }, true);
 
   function setSource(t) { st.source = t; $("dg-src").textContent = t; }
   function loadGraph(g, source, aerosol, apply) {
@@ -1610,6 +1621,17 @@ Rules:
     });
   }
   function interpLin(X, Y, v) { if (!(v >= X[0] && v <= X[X.length - 1])) return NaN; let i = 1; while (i < X.length - 1 && X[i] < v) i++; const f = X[i] === X[i - 1] ? 0 : (v - X[i - 1]) / (X[i] - X[i - 1]); return Y[i - 1] + f * (Y[i] - Y[i - 1]); }
+
+  // ------------------------------------------------------------ used by the fit panel: put a fitted aerosol on the source block
+  window.StreamDiagram = {
+    setSourceAerosol(a) {
+      const s0 = st.graph && st.graph.nodes.find((x) => x.type === "source"); if (!s0) return;
+      const P4 = (v) => (v == null || !isFinite(v) ? null : +(+v).toPrecision(4));
+      ["n_re", "n_im", "rho", "chi", "kappa"].forEach((k) => { if (a[k] != null) s0.params[k] = P4(a[k]); });
+      [0, 1, 2].forEach((i) => { const m = (a.modes || [])[i]; s0.params[`m${i + 1}N`] = m ? P4(m[0]) : 0; s0.params[`m${i + 1}G`] = m ? P4(m[1] * 1e9) : null; s0.params[`m${i + 1}S`] = m ? P4(m[2]) : null; });
+      s0.params.model = ""; render(); if (st.sel && st.sel.id === s0.id) inspect();
+    },
+  };
 
   // ------------------------------------------------------------ start a new setup
   let undoGraph = null, newTimer = null;
