@@ -567,13 +567,26 @@
       const others = g.nodes.filter((x) => x.id !== n.id);
       box.innerHTML = `<div class="sec-head"><h3>${esc(n.label)}</h3><span class="pill ${T.sim === "yes" ? "ok" : T.sim === "pass" ? "" : "warn"}">${T.sim === "yes" ? "Simulated" : T.sim === "pass" ? "Pass-through" : "Not simulated yet"}</span></div>
         <div class="fld"><label for="dgi-label">Label</label><input type="text" id="dgi-label" value="${esc(n.label)}"></div>
-        ${n.type === "source" ? "" : `<div class="fld"><label for="dgi-type">Type <small>${esc(catOf(n.type).label.replace(/ \(.*$/, ""))}</small></label><select id="dgi-type">${catOf(n.type).types.map((k) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${TYPES[k].label}</option>`).join("")}</select></div>`}
+        <div class="fld"><label for="dgi-kind">Kind</label><select id="dgi-kind">${CATS.filter((c) => c.types.length).map((c) => `<option value="${c.key}" ${c === catOf(n.type) ? "selected" : ""}>${c.label.replace(/ \(.*$/, "")}</option>`).join("")}</select></div>
+        ${n.type === "source" ? "" : `<div class="fld"><label for="dgi-type">Type</label><select id="dgi-type">${catOf(n.type).types.map((k) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${TYPES[k].label}</option>`).join("")}</select></div>`}
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
         ${MODEL_TYPES.includes(n.type) ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
         ${flowFields(n)}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
+      // changing the kind turns the block into that kind's first type; position, tubes and measured data stay
+      $("dgi-kind").addEventListener("change", (e) => {
+        const cat = CATS.find((c) => c.key === e.target.value); if (!cat || !cat.types.length || cat === catOf(n.type)) return;
+        const wasDefault = n.label === T.label || (n.type === "source" && n.params._autoLabel === n.label);
+        n.type = cat.types[0]; n.params = defaults(n.type); n.flow = {}; delete n.userTF;
+        if (wasDefault) n.label = TYPES[n.type].label;
+        changed(true);
+        const back = backwardEdges(st.graph).filter((x) => x.from === n.id || x.to === n.id);
+        const tl = TYPES[n.type].label, shown = /^[A-Z]{2}/.test(tl) ? tl : tl.toLowerCase();
+        $("dg-applymsg").textContent = `${n.label} is now ${/^[AEIOU]/i.test(shown) ? "an" : "a"} ${shown}; its settings were reset to that type's defaults.` + (back.length ? " Some of its tubes now point the wrong way; see the note under the diagram." : "");
+        $("dg-applymsg").className = "formmsg";
+      });
       if ($("dgi-type")) $("dgi-type").addEventListener("change", (e) => { if (n.label === T.label) n.label = TYPES[e.target.value].label; n.type = e.target.value; n.params = Object.assign(defaults(n.type), n.params); changed(true); });
       box.querySelectorAll("[data-p]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
         const p = T.params.find((x) => x.key === inp.dataset.p);
