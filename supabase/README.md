@@ -12,45 +12,38 @@ exported by Aerosol Instrument Manager.
 | `functions/ingest/index.ts` | Receives scans from a bridge, stores them, sends them live |
 | `tests/` | Runs the migration on plain PostgreSQL and checks who can see what |
 
-## Setting up the project (once, by the lab)
+## The lab's project
 
-1. **Account.** At supabase.com, sign up with a lab-owned login (a shared lab
-   email or the lab's GitHub account), not a personal one. Make an
-   organization "Clarkson AIRLab" on the Free plan, then a project named
-   `stream` in region *East US (North Virginia)*. Keep the database password
-   in the lab's password manager.
-2. **Scheduled cleanup.** Database → Extensions → enable `pg_cron`.
-3. **Tables and rules.** SQL Editor → New query → paste all of
-   `migrations/20261215000000_init.sql` → Run. It should finish with no
-   errors.
-4. **Sign-in with GitHub.**
-   - On GitHub: the Clarkson-AIRLab organization → Settings → Developer
-     settings → OAuth Apps → New OAuth App. Homepage
+Project **AIR lab STREAM** (organization *AIR lab*, region us-east-1). Its
+public address and publishable key are in `project.json`; both are meant to be
+public. Never share or commit the secret key or the database password.
+
+Done (Dec 14, 2026):
+- the three migrations in `migrations/` are applied;
+- `pg_cron` is on, and the nightly 3-year cleanup is scheduled;
+- the `ingest` function is deployed (no JWT check: the stream token is the check);
+- access rules were tested on the live project with two throwaway users
+  (rolled back): owners see their streams, scans and setups; other users and
+  visitors see nothing private; the token hash cannot be read.
+
+Still to do in the dashboard (needs a person signed in):
+1. **Sign-in with GitHub.**
+   - GitHub: Clarkson-AIRLab organization → Settings → Developer settings →
+     OAuth Apps → New OAuth App. Homepage
      `https://clarkson-airlab.github.io/STREAM`; callback
-     `https://<project-ref>.supabase.co/auth/v1/callback` (the project ref is
-     in the project's URL).
-   - In Supabase: Authentication → Sign In / Providers → GitHub → paste the
+     `https://nsqwcgivsbbscwpmakev.supabase.co/auth/v1/callback`.
+   - Supabase: Authentication → Sign In / Providers → GitHub → paste the
      client ID and secret → enable.
    - Authentication → URL Configuration: Site URL
-     `https://clarkson-airlab.github.io/STREAM/`; add the same address under
-     Redirect URLs.
-   - ORCID is not one of Supabase's built-in providers. It can be added later
-     as a custom OpenID Connect provider if people need it.
-5. **Ingest function.** Install the Supabase CLI, then from a clone of this
-   repository:
-   ```
-   supabase login
-   supabase link --project-ref <project-ref>
-   supabase functions deploy ingest --no-verify-jwt
-   ```
-   (`--no-verify-jwt` is intended: a bridge proves itself with its stream
-   token, not a user sign-in.)
-6. **Live channels.** Realtime → Settings: turn off *Allow public access*, so
-   live scans go only to people allowed to read the stream.
-7. **Send the page's two values** to whoever is wiring the page: the Project
-   URL and the *anon* (publishable) key, from Project Settings → API. Both
-   are meant to be public. **Never share the service_role key or the
-   database password**, and never put them in the repository.
+     `https://clarkson-airlab.github.io/STREAM/`; add the same under Redirect URLs.
+   - ORCID is not built in; it can be added later as a custom OpenID Connect provider.
+2. **Private live channels.** Realtime → Settings: turn off *Allow public
+   access*, so live scans go only to people allowed to read the stream.
+
+To set up a new project from scratch instead, apply the files in
+`migrations/` in order (SQL Editor or `supabase db push`), enable `pg_cron`
+first, and deploy the function with
+`supabase functions deploy ingest --no-verify-jwt`.
 
 ## Making a stream for an instrument
 

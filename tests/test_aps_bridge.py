@@ -136,7 +136,7 @@ class Send(unittest.TestCase):
 
     def test_request_shape_and_retry(self):
         token = "ab" * 32
-        sender = B.Sender(self.url, "anon-key", token)
+        sender = B.Sender(self.url, "sb_publishable_test", token)
         state = B.State(os.path.join(self.dir, "s.json"))
         FakeIngest.fail_next = 1
         with self.assertRaises(Exception):
@@ -146,7 +146,8 @@ class Send(unittest.TestCase):
         path, headers, body = FakeIngest.received[-1]
         self.assertEqual(path, "/functions/v1/ingest")
         self.assertEqual(headers["x-stream-token"], token)
-        self.assertEqual(headers["authorization"], "Bearer anon-key")
+        self.assertEqual(headers["apikey"], "sb_publishable_test")
+        self.assertNotIn("authorization", headers)   # new-style keys are not JWTs
         self.assertEqual(len(body["scans"]), 6)
         self.assertEqual(set(body["scans"][0]), {"t_start", "t_end", "data"})
 

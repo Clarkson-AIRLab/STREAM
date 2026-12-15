@@ -228,12 +228,12 @@ class Sender:
     def send(self, scans):
         body = json.dumps({"scans": [{k: s[k] for k in ("t_start", "t_end", "data")}
                                      for s in scans]}).encode()
-        req = urllib.request.Request(self.endpoint, data=body, method="POST", headers={
-            "content-type": "application/json",
-            "authorization": "Bearer " + self.anon_key,
-            "apikey": self.anon_key,
-            "x-stream-token": self.token,
-        })
+        headers = {"content-type": "application/json", "x-stream-token": self.token}
+        if self.anon_key:
+            headers["apikey"] = self.anon_key
+            if self.anon_key.startswith("eyJ"):       # legacy anon key (a JWT)
+                headers["authorization"] = "Bearer " + self.anon_key
+        req = urllib.request.Request(self.endpoint, data=body, method="POST", headers=headers)
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             return json.loads(r.read() or b"{}")
 
@@ -348,7 +348,7 @@ def main(argv=None):
         sender, state = DryRun(), State(None)
     else:
         cfg = load_config(a.config)
-        missing = [k for k in ("url", "anon_key", "token") if not cfg.get(k)]
+        missing = [k for k in ("url", "token") if not cfg.get(k)]
         if missing:
             p.error("missing " + ", ".join(missing) + " (config file or STREAM_* variables)")
         sender = Sender(cfg["url"], cfg["anon_key"], cfg["token"])

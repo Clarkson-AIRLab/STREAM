@@ -16,10 +16,11 @@ into and sends each new sample once.
    python aps_bridge.py --watch "C:\APS\exports" --dry-run --once
    ```
    Each sample should print with its start time and 51 channels.
-5. Make `stream_bridge.json` next to the script (keep it private):
+5. Make `stream_bridge.json` next to the script. The address and key are the
+   lab project's public values (`supabase/project.json`); the token is secret:
    ```json
-   { "url": "https://<project-ref>.supabase.co",
-     "anon_key": "<the project's anon key>",
+   { "url": "https://nsqwcgivsbbscwpmakev.supabase.co",
+     "anon_key": "sb_publishable_8dolSSrY-PkOq44AVDuy5A_ZUi0s4uR",
      "token": "<this stream's token>" }
    ```
 6. Run it:

@@ -2,7 +2,7 @@
 //
 // The bridge on the instrument computer sends
 //   POST /functions/v1/ingest
-//   Authorization: Bearer <project anon key>
+//   apikey: <project publishable key>   (optional)
 //   x-stream-token: <the stream's token, from create_stream>
 //   { "scans": [ { "t_start": ISO, "t_end": ISO?, "data": {...} }, ... ] }
 //
@@ -16,7 +16,22 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// New projects provide secret keys as JSON ({"default": "sb_secret_..."});
+// older ones a single service_role JWT.
+const SERVICE_KEY = (() => {
+  const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (keys) {
+    try {
+      const k = JSON.parse(keys)["default"];
+      if (k) return k as string;
+    } catch { /* fall through */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+})();
+// A secret key goes in the apikey header only; a legacy JWT key also as Bearer.
+const ADMIN_HEADERS: Record<string, string> = SERVICE_KEY.startsWith("eyJ")
+  ? { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` }
+  : { apikey: SERVICE_KEY };
 const db = createClient(URL, SERVICE_KEY, { auth: { persistSession: false } });
 
 const MAX_SCANS = 200;          // per request
@@ -41,7 +56,7 @@ function checkScan(s: unknown): string | null {
   if (!s || typeof s !== "object") return "scan is not an object";
   const x = s as Scan;
   if (typeof x.t_start !== "string" || isNaN(Date.parse(x.t_start))) return "bad t_start";
-  if (x.t_end !== undefined && (typeof x.t_end !== "string" || isNaN(Date.parse(x.t_end))))
+  if (x.t_end !== undefined && x.t_end !== null && (typeof x.t_end !== "string" || isNaN(Date.parse(x.t_end))))
     return "bad t_end";
   const d = x.data as { d_um?: unknown; y?: unknown };
   if (!d || !Array.isArray(d.d_um) || !Array.isArray(d.y)) return "data needs d_um and y arrays";
@@ -94,8 +109,8 @@ Deno.serve(async (req) => {
     .select("id, t_start");
   if (ie) return reply(500, { error: "store failed" });
 
-  const latest = rows.reduce((m, r) => (r.t_start > m ? r.t_start : m), rows[0].t_start);
-  await db.from("streams").update({ last_scan_at: latest }).eq("id", stream.id);
+  const latest = Math.max(...rows.map((r) => Date.parse(r.t_start)));
+  await db.from("streams").update({ last_scan_at: new Date(latest).toISOString() }).eq("id", stream.id);
 
   // Broadcast only the scans that were new.
   const isNew = new Set((stored ?? []).map((r) => new Date(r.t_start).getTime()));
@@ -103,11 +118,7 @@ Deno.serve(async (req) => {
   if (fresh.length) {
     const res = await fetch(`${URL}/realtime/v1/api/broadcast`, {
       method: "POST",
-      headers: {
-        apikey: SERVICE_KEY,
-        Authorization: `Bearer ${SERVICE_KEY}`,
-        "content-type": "application/json",
-      },
+      headers: { ...ADMIN_HEADERS, "content-type": "application/json" },
       body: JSON.stringify({
         messages: fresh.map((r) => ({
           topic: `stream:${stream.id}`,

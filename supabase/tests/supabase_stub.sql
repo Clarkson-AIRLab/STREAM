@@ -18,5 +18,4 @@ grant usage on schema public, auth, realtime, extensions to anon, authenticated,
 grant execute on all functions in schema auth, realtime to anon, authenticated;
 grant select on realtime.messages to authenticated;
 -- Supabase grants table access to these roles by default; RLS does the rest.
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+-- Like newer Supabase projects, no default table grants: the migrations grant what is needed.

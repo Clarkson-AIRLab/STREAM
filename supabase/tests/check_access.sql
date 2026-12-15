@@ -34,14 +34,14 @@ insert into checks select 'A sees own setup', count(*) = 1 from public.setups;
 select set_config('realtime.topic', 'stream:' || stream_id, false) from tok;
 insert into checks select 'A may listen to the live topic', count(*) = 1 from (select 1 where exists (
   select 1 from pg_policies where policyname = 'stream_topic_listen')
-  and public.can_read_stream((select stream_id from tok))) q;
+  and private.can_read_stream((select stream_id from tok))) q;
 
 -- B sees nothing while private
 select set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-000000000002', false);
 insert into checks select 'B cannot see private stream', count(*) = 0 from public.streams;
 insert into checks select 'B cannot see private scans', count(*) = 0 from public.scans;
 insert into checks select 'B cannot see private setup', count(*) = 0 from public.setups;
-insert into checks select 'B cannot listen', not public.can_read_stream((select stream_id from tok));
+insert into checks select 'B cannot listen', not private.can_read_stream((select stream_id from tok));
 reset role;
 
 -- A shares the stream with B
@@ -52,7 +52,7 @@ insert into public.stream_members select stream_id, 'bbbbbbbb-0000-0000-0000-000
 select set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-000000000002', false);
 insert into checks select 'B sees shared stream', count(*) = 1 from public.streams;
 insert into checks select 'B sees shared scans', count(*) = 1 from public.scans;
-insert into checks select 'B can listen when shared', public.can_read_stream((select stream_id from tok));
+insert into checks select 'B can listen when shared', private.can_read_stream((select stream_id from tok));
 insert into checks select 'B cannot rename A''s stream', true;
 update public.streams set name = 'hijacked';
 reset role;
