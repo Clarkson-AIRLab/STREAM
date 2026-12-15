@@ -27,6 +27,10 @@
           <label class="chk">Add <select id="dg-add" aria-label="Add a component"></select></label>
           <button type="button" class="small" id="dg-addbtn">Add</button>
           <button type="button" class="small" id="dg-layout">Tidy layout</button>
+          <button type="button" class="small" id="dg-tube" aria-pressed="false" title="Click the block the tube starts from, then the block it goes to">Draw tubing</button>
+          <span class="dg-units" role="group" aria-label="Units">Units
+            <select id="dg-u-len" aria-label="Length unit"></select><select id="dg-u-dia" aria-label="Tube diameter unit"></select><select id="dg-u-flow" aria-label="Flow unit"></select></span>
+          <button type="button" class="small" id="dg-new" title="Clear the diagram and start again from an aerosol source">Start a new setup</button>
           <label class="chk" id="dg-trace-wrap" hidden><input type="checkbox" id="dg-trace"> Show schematic behind</label>
           <span class="dg-hint" data-detail>Drag blocks to move. Drag from the dot on a block's right edge to another block to connect them. One block can feed several instruments: drag from its dot again for each.</span>
         </div>
@@ -42,11 +46,21 @@
             <div class="dg-pstats" id="dg-pstats"></div>
             <div class="dg-io">
               <button type="button" class="small" id="dg-pdl">Download signal (CSV)</button>
-              <label class="small filebtn">Upload measured distribution<input type="file" id="dg-pexp" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
-              <button type="button" class="small" id="dg-pexp-rm" hidden>Remove measured data</button>
-              <span class="formmsg" id="dg-pmsg"></span>
             </div>
-            <p class="dg-fmt">Measured data: a CSV or text file with diameter (nm) in the first column and dN/dlogDp (cm⁻³) in the second, at this point's humidity. A header row is optional; write µm in the header if diameters are in micrometres. The data stay with this block and are saved with the setup.</p>
+          </div>
+        </div>
+        <div class="dg-meas" id="dg-meas" data-detail hidden>
+          <div class="sec-head"><h3 id="dg-meas-title">Measured data at this point</h3><span class="eyebrow">compared with the simulation</span></div>
+          <div id="dg-mlist" class="dg-mlist"></div>
+          <div id="dg-mout" class="dg-mout"></div>
+          <div class="dg-madd">
+            <label class="fl"><span>Add measured data</span><select id="dg-mkind" class="wide"></select></label>
+            <div id="dg-mopts" class="dg-mopts"></div>
+            <div class="dg-io">
+              <label class="small filebtn">Choose file…<input type="file" id="dg-mfile" accept=".csv,.txt,.tsv,.dat,text/csv,text/plain"></label>
+              <span class="formmsg" id="dg-mmsg" role="status"></span>
+            </div>
+            <p class="dg-fmt" id="dg-mfmt"></p>
           </div>
         </div>
         <details class="dg-tf" id="dg-tf" open data-detail>

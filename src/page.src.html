@@ -403,7 +403,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <label class="chk"><input type="checkbox" id="logy"> Log scale (always on when an APS is in the setup)</label>
         <div class="chart" id="c1"></div>
       </div>
-      <div class="card">
+      <div class="card" id="c2card">
         <div><h3>Raw CPC counts during the scan</h3><p class="delta" id="c2sub">Counts per bin; shaded part comes from multiply charged particles</p></div>
         <div class="legend" id="lg2"></div>
         <div class="chart" id="c2"></div>
@@ -819,8 +819,8 @@ window.STREAM_SITE = {
     const opsEntry = $("opsOn").checked && CATL ? CATL.ops.find((m) => m.id === $("opsModel").value) : null;
     if (state.diagram) {
       const D = state.diagram;
-      p.segments = D.smps.segments; p.rh_inst = D.smps.rh == null ? p.rh_src : D.smps.rh; p.dil = D.smps.dil;
-      if (D.smps.impactorQ) p.impactor_Q = D.smps.impactorQ;
+      if (D.smps) { p.segments = D.smps.segments; p.rh_inst = D.smps.rh == null ? p.rh_src : D.smps.rh; p.dil = D.smps.dil;
+        if (D.smps.impactorQ) p.impactor_Q = D.smps.impactorQ; }
       if (apsBase && D.aps) aps = Object.assign({}, apsBase, { segments: D.aps.segments, rh: D.aps.rh == null ? p.rh_src : D.aps.rh, dil: D.aps.dil });
       if (CATL) ops = (D.ops || []).map((o) => {
         const j2 = Object.assign(CATL.opsJob(o.params, o.label), { segments: o.segments, rh: o.rh == null ? p.rh_src : o.rh, dil: o.dil });
@@ -874,7 +874,7 @@ window.STREAM_SITE = {
     if (!state.diagram) { n.hidden = true; return; }
     const D = state.diagram;
     n.hidden = false;
-    n.textContent = `Tubing, dryers and dilution come from the diagram: ${D.smps.segments.length} tube segment${D.smps.segments.length === 1 ? "" : "s"} to the DMA${D.aps ? ` and ${D.aps.segments.length} to the APS` : ""}${D.ops && D.ops.length ? `, plus ${D.ops.length} optical spectrometer${D.ops.length === 1 ? "" : "s"}` : ""}. The sampling-line fields show an equivalent single tube. Editing them switches back to the fields.`;
+    n.textContent = `Tubing, dryers and dilution come from the diagram: ${D.smps ? `${D.smps.segments.length} tube segment${D.smps.segments.length === 1 ? "" : "s"} to the DMA` : "no DMA–CPC train"}${D.aps ? ` and ${D.aps.segments.length} to the APS` : ""}${D.ops && D.ops.length ? `, plus ${D.ops.length} optical spectrometer${D.ops.length === 1 ? "" : "s"}` : ""}. The sampling-line fields show an equivalent single tube. Editing them switches back to the fields.`;
   }
   $("train").addEventListener("input", dropDiagram);
   $("train").addEventListener("change", dropDiagram);
@@ -957,14 +957,17 @@ window.STREAM_SITE = {
     const xmax = aps || opsR.some((o) => o.range[1] > 2.2e-6) ? 20000 : 2000;
     const logy = !!aps || opsR.length > 0 || $("logy").checked;
     const meas = !!r.measured, ref = state.reference;
+    const smpsOff = !!(state.diagram && !state.diagram.smps);       // the diagram has no DMA–CPC train
+    $("c2card").hidden = smpsOff;
     $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol entered in the Setup values for comparison" : "Input aerosol and the two inversions of the same simulated counts";
     $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
-    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
+    const ymax = Math.max(...truthLog, ...(smpsOff ? [] : A.y.concat(B.y)), ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
     const rhInst = job.params.rh_inst != null ? job.params.rh_inst : job.params.rh_src;
     $("impInfo").textContent = r.info.impCut ? `Truth cut: ${Math.round(r.info.impCut * 1e9)} nm aerodynamic = ${Math.round(r.info.impCutGeo * 1e9)} nm dry particle size at this density, shape and RH.` : "No impactor in the Truth model.";
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
-    const lg = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
+    const lg = smpsOff ? lg0.slice(0, 1) : lg0;
     if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
     if (opsR.length) lg.push({ name: `${opsR.map((o) => o.name).join(", ")}: A (dots)`, color: "var(--s-a)", cls: "dash" }, { name: `${opsR.map((o) => o.name).join(", ")}: B (dots)`, color: "var(--s-b)" });
     if (aps) lg.push({ name: "APS, A (dots)", color: "var(--s-a)", cls: "dash" }, { name: "APS, B (dots)", color: "var(--s-b)" });
@@ -975,6 +978,7 @@ window.STREAM_SITE = {
       { name: "SMPS A", x: A.x, y: A.y, color: "var(--s-a)", dash: true, at: (v) => interpLog(A.x, A.y, v) },
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
+    if (smpsOff) series.splice(1, 2);
     opsR.forEach((o) => series.push(
       { name: `${o.name} A`, x: o.A.x, y: o.A.y, color: "var(--s-a)", dash: true, width: 1, markers: o.A.x.length <= 70, at: (v) => interpLog(o.A.x, o.A.y, v) },
       { name: `${o.name} B`, x: o.B.x, y: o.B.y, color: "var(--s-b)", width: 1, markers: o.B.x.length <= 70, at: (v) => interpLog(o.B.x, o.B.y, v) }));
@@ -986,7 +990,7 @@ window.STREAM_SITE = {
       label: "Size distribution: truth and inversions",
       x: { domain: [3, xmax], log: true, ticks: xmax > 2000 ? [3, 10, 100, 1000, 10000] : [3, 10, 30, 100, 300, 1000], title: aps || opsR.length ? "Particle diameter, dry (nm)" : "Mobility diameter, dry (nm)", fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
       y: { domain: [ymin, ymax], log: logy, ticks: logy ? decades : niceTicks(0, ymax, 5), title: "dN/dlogDp (cm⁻³)", fmtv: (v) => v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2) },
-      bands: [[3, lo], [hi, Math.min(hi * 1.0001, xmax)]].filter((b) => b[1] > b[0]),
+      bands: smpsOff ? [] : [[3, lo], [hi, Math.min(hi * 1.0001, xmax)]].filter((b) => b[1] > b[0]),
       series,
     });
     const mc = r.mean.map((v, i) => Math.max(v - r.single[i], 0));
@@ -1018,7 +1022,7 @@ window.STREAM_SITE = {
     const tA = metrics(r.invA.dj, r.invA.dj.map(truthAt)), tB = metrics(r.invB.dj, r.invB.dj.map(truthAt));
     const mA = metrics(r.invA.dj, r.invA.x), mB = metrics(r.invB.dj, r.invB.x);
     const cell = (v, ref) => { const pct = ref ? (v - ref) / ref * 100 : 0; return `<td class="num">${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(2)}${ref != null ? `<div class="delta">${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%</div>` : ""}</td>`; };
-    let html = `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
+    let html = smpsOff ? "" : `<thead><tr><th>SMPS</th><th class="num">Total N, cm⁻³</th><th class="num">N below 50 nm</th><th class="num">N above 100 nm</th><th class="num">Fit to counts, χ²/n</th></tr></thead><tbody>
       <tr><td><span class="sw2" style="background:var(--s-truth)"></span>${meas ? "Setup aerosol (simulation input), within scan range" : "Truth, dry, within scan range"}</td>${cell(tB.tot)}${cell(tB.small)}${cell(tB.large)}<td class="num">—</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-a)"></span>Inversion A</td>${cell(mA.tot, tA.tot)}${cell(mA.small, tA.small)}${cell(mA.large, tA.large)}<td class="num">${chi(r.invA.fit).toFixed(2)}</td></tr>
       <tr><td><span class="sw2" style="background:var(--s-b)"></span>Inversion B</td>${cell(mB.tot, tB.tot)}${cell(mB.small, tB.small)}${cell(mB.large, tB.large)}<td class="num">${chi(r.invB.fit).toFixed(2)}</td></tr></tbody>`;
@@ -1215,22 +1219,29 @@ window.STREAM_SITE = {
     return { t, y, header };
   }
   function setMeasMsg(text, err) { msg("measMsg", text, err); }
+  // Reads a DMA scan file (time from the start of the up-scan, CPC counts or concentration). Used here and by
+  // the setup diagram's "Measured data at this point" for a CPC after a DMA.
+  function parseScan(text, name) {
+    const { t, y, header } = readTwoCols(text);
+    if (t.length < 5) throw new Error("Couldn't find at least five rows of time (s) and counts.");
+    const order = t.map((v, i) => i).sort((a, b) => t[a] - t[b]);
+    const conc = /cm-3|cm⁻³|cm\^-3|#\/cc|\/cm3|#\/cm|concentration/.test(header);
+    return { name: String(name || "measured scan").replace(/\.[^.]+$/, "").slice(0, 60), t: order.map((i) => t[i]), y: order.map((i) => y[i]), conc };
+  }
+  function setMeasured(m) {
+    state.measured = m || null; $("measRm").hidden = !m;
+    if (m) {
+      const span = m.t[m.t.length - 1] - m.t[0];
+      setMeasMsg(`Loaded ${m.t.length} records covering ${span.toFixed(0)} s, read as ${m.conc ? "concentrations (cm⁻³)" : "counts per record"}. Results now show the inversions of this scan.`);
+    } else setMeasMsg("");
+    go();
+  }
   $("measFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
-    try {
-      const { t, y, header } = readTwoCols(await f.text());
-      if (t.length < 5) throw new Error("Couldn't find at least five rows of time (s) and counts.");
-      const order = t.map((v, i) => i).sort((a, b) => t[a] - t[b]);
-      const conc = /cm-3|cm⁻³|cm\^-3|#\/cc|\/cm3|#\/cm|concentration/.test(header);
-      state.measured = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), t: order.map((i) => t[i]), y: order.map((i) => y[i]), conc };
-      $("measRm").hidden = false;
-      const span = state.measured.t[state.measured.t.length - 1] - state.measured.t[0];
-      setMeasMsg(`Loaded ${t.length} records covering ${span.toFixed(0)} s, read as ${conc ? "concentrations (cm⁻³)" : "counts per record"}. Results now show the inversions of this scan.`);
-      if (window.streamTrack) window.streamTrack("upload-scan");
-      go();
-    } catch (err) { setMeasMsg(err.message, true); }
+    try { setMeasured(parseScan(await f.text(), f.name)); if (window.streamTrack) window.streamTrack("upload-scan"); }
+    catch (err) { setMeasMsg(err.message, true); }
   });
-  $("measRm").addEventListener("click", () => { state.measured = null; $("measRm").hidden = true; setMeasMsg(""); go(); });
+  $("measRm").addEventListener("click", () => setMeasured(null));
   $("refFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
     try {
@@ -1292,6 +1303,14 @@ window.STREAM_SITE = {
     ["chi", "Shape factor", (I) => I.some((i) => i.kind === "aps") && I.some((i) => i.kind === "smps"), "needs an APS and an SMPS"],
     ["kappa", "Hygroscopicity κ", (I) => { const r = I.map((i) => i.rh || 0); return Math.max(...r) - Math.min(...r) > 0.2; }, "needs instruments at different humidity"],
   ];
+  // Size distributions attached to an instrument block in the setup diagram feed the fit panel too.
+  function fitAttach(kind, label, bins) {
+    const ins = fitInstruments().find((i) => kind === "smps" ? i.kind === "smps" : kind === "aps" ? i.kind === "aps" : i.kind === "ops" && i.key.endsWith(":" + label));
+    if (!ins) return null;
+    if (bins) fit.data[ins.key] = bins; else delete fit.data[ins.key];
+    renderFitRows();
+    return ins.name;
+  }
   function renderFitRows() {
     const I = fitInstruments();
     $("fitRows").innerHTML = I.length ? I.map((ins, k) => {
@@ -1448,7 +1467,7 @@ window.STREAM_SITE = {
   const onRun = [];
   onRun.push(renderFitRows);
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,
-    readJob, drawChart, legend, interpLog, niceTicks, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
+    readJob, drawChart, legend, interpLog, niceTicks, getLastRun: () => lastRun, parseScan, setMeasured, fitAttach, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
   renderLedger();
   renderAllSources(); initNav();
   renderContribs();

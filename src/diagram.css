@@ -72,3 +72,25 @@
 .dg-fmt { font-size: 0.74rem; color: var(--ink-3); max-width: 90ch; }
 .dg-pstats .st.cmp { border-color: var(--s-mc); }
 #dg-probe-v[hidden], .dg-io [hidden] { display: none; }
+
+.dg-meas { display: grid; gap: 10px; border-top: 1px solid var(--rule-2); padding-top: 12px; }
+.dg-mlist { display: grid; gap: 6px; }
+.dg-mlist .mi { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid var(--rule-2); border-radius: 4px; padding: 6px 9px; }
+.dg-mlist .mi small { color: var(--ink-3); font-size: 0.74rem; }
+.dg-mout { display: grid; gap: 12px; }
+.dg-mout h4 { margin: 0; font-size: 0.86rem; }
+.dg-madd { display: grid; gap: 8px; border: 1px dashed var(--rule-2); border-radius: 4px; padding: 10px; }
+.dg-mopts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+.dg-mopts .fl input, .dg-mopts .fl select { width: 100%; }
+
+.dg-units { display: inline-flex; gap: 4px; align-items: center; font-size: 0.8rem; color: var(--ink-3); }
+.dg-units select { font-size: 0.8rem; padding: 2px 4px; }
+#dg-svg.drawing, #dg-svg.drawing .node { cursor: crosshair; }
+#dg-svg .edge.flowwarn { stroke: var(--warn, #b45309); stroke-width: 2.4; }
+#dg-svg .edge.nonconductive { stroke-dasharray: 6 4; }
+#dg-svg .node.flowwarn .box { stroke: var(--warn, #b45309); stroke-width: 2; }
+#dg-svg .node.tubefrom .box { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 4 3; }
+#dg-tube[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dgi-flows { border-top: 1px solid var(--rule-2); margin-top: 6px; padding-top: 6px; }
+.dgi-flows h4 { margin: 0 0 4px; font-size: 0.82rem; }
+.dg-path .warn.flow { color: var(--warn, #b45309); }
