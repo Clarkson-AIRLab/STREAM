@@ -122,6 +122,25 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .tblwrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
+.fitrows { display: grid; gap: 6px; margin: 10px 0; }
+.fitrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; }
+.fitrow b { min-width: 9em; }
+.fitrow .delta { margin: 0; }
+.sharebox { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+.fittable td.num { text-align: right; }
+.fittable { margin-bottom: 14px; }
+/* compact (single-screen) view: details hidden until asked for */
+body.compact [data-detail] { display: none !important; }
+body.compact .sec { padding-top: 18px; padding-bottom: 18px; }
+body.compact header.top .lede { display: none; }
+.compact-note { font-size: 0.82rem; color: var(--ink-3, #666); margin: 6px 0 0; }
+body:not(.compact) .compact-note { display: none; }
+.dg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.dg-bar select { max-width: 280px; }
+.dg-bar .delta { margin: 0; flex: 1 1 260px; }
+.dg-pop { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.fitcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.fitcharts .chart { max-width: 620px; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
 th { font: 500 0.7rem/1.2 var(--f-mono); color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
 td.num, th.num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
@@ -185,6 +204,11 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 .contact-grid .card { display: grid; gap: 6px; align-content: start; }
 .contact-grid a { color: var(--accent); overflow-wrap: anywhere; }
 @media (max-width: 560px) { nav.site { margin-inline: -16px; padding: 0 16px; gap: 8px; } nav.site ul { -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent); padding-right: 24px; } }
+.acct { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.acct-name { font-size: 13px; color: var(--muted, #555); }
+.streams-dlg { max-width: 640px; width: calc(100% - 32px); border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 18px 20px; }
+.streams-dlg::backdrop { background: rgba(0,0,0,.35); }
+.streams-dlg textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; width: 100%; }
 /*DIAGRAM_CSS*/
 </style>
 
@@ -211,9 +235,27 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
     <div class="top-actions">
       <span class="pill warn" title="Model implementations have not yet been checked against experiments">Unvalidated prototype</span>
+      <button type="button" class="btn ghost" id="viewToggle" aria-pressed="false">Detailed view</button>
       <a class="btn ghost" href="#feedback">Send feedback</a>
+      <span class="acct" id="acct"></span>
     </div>
   </header>
+
+  <dialog class="streams-dlg" id="streams-dlg" aria-labelledby="st-h">
+    <div class="sec-head"><h2 id="st-h">Instrument streams</h2><button type="button" class="small" id="st-close">Close</button></div>
+    <p class="note">A stream is one instrument sending scans to STREAM. Each stream has a token that the bridge program on the instrument computer uses. Streams are private to you unless you share them.</p>
+    <div class="dg-saved" id="st-list"></div>
+    <form id="st-form" class="f2">
+      <label class="fl"><span>New stream name</span><input type="text" id="st-name" placeholder="e.g. AIRlab APS, room 123"></label>
+      <label class="fl"><span>Instrument</span><select id="st-inst" class="wide"><option value="tsi-3321">TSI APS 3321 (AIM exports)</option></select></label>
+      <div class="runbar"><button type="submit" class="small">Make stream</button><span class="formmsg" id="st-msg"></span></div>
+    </form>
+    <div id="st-token" hidden>
+      <p class="note"><b>Copy this now. The token is shown only once.</b> Save it as <code>stream_bridge.json</code> next to <code>aps_bridge.py</code> on the APS computer, and keep it private. Stream <code id="st-sid"></code>.</p>
+      <textarea id="st-cfg" class="wide" rows="6" readonly spellcheck="false"></textarea>
+      <div class="runbar"><button type="button" class="small" id="st-copy">Copy</button></div>
+    </div>
+  </dialog>
 
 <!--DIAGRAM_HTML-->
   <section class="sec" id="values" aria-labelledby="h-setup">
@@ -234,6 +276,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <div class="fld"><label for="rho">Dry density <small>kg/m³</small></label><input id="rho" type="number" value="1600" step="100" min="100"></div>
         <div class="fld"><label for="chi">Shape factor χ</label><input id="chi" type="number" value="1" step="0.05" min="1"></div>
         <div class="fld"><label for="kappa">Hygroscopicity κ</label><input id="kappa" type="number" value="0.3" step="0.05" min="0"></div>
+        <div class="fld"><label for="nre">Refractive index, real</label><input id="nre" type="number" value="1.53" step="0.01" min="1.0" max="3"></div>
+        <div class="fld"><label for="nim">Refractive index, imaginary</label><input id="nim" type="number" value="0" step="0.01" min="0" max="2"></div>
         <div class="fld"><label for="rhsrc">RH at source <small>%</small></label><input id="rhsrc" type="number" value="30" step="5" min="0" max="98"></div>
       </div>
       <div class="stage">
@@ -290,6 +334,12 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <div class="fld"><label for="apsCut">Inlet cut <small>µm</small></label><input id="apsCut" type="number" value="15" step="1" min="2"></div>
         <div class="fld"><label for="apsRes">Resolution σg</label><input id="apsRes" type="number" value="1.05" step="0.01" min="1.001"></div>
       </div>
+      <div class="stage" id="st-ops">
+        <div class="name"><b>Optical spectrometer</b><span>light scattering</span></div>
+        <label class="chk"><input type="checkbox" id="opsOn"> Installed (shares the line)</label>
+        <div class="fld"><label for="opsModel">Model</label><select id="opsModel"></select></div>
+        <p class="delta">More than one, or your own optics: add Optical spectrometer blocks in the diagram.</p>
+      </div>
     </div>
     <div class="runbar">
       <button class="primary" id="run" type="button">Run simulation</button>
@@ -304,7 +354,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-res">Results</h2>
       <span class="eyebrow" id="info"></span>
     </div>
-    <div class="card" id="meas-card">
+    <div class="card" id="meas-card" data-detail>
       <div><h3>Your measured data</h3><p class="delta">Load a measured DMA–CPC scan to invert it with assumptions A and B, and compare it with what this setup should record. Load a reference size distribution from another instrument to check the inversions against it. Files stay in your browser.</p></div>
       <div class="runbar">
         <label class="small filebtn">Load measured scan<input type="file" id="measFile" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
@@ -315,6 +365,36 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       </div>
       <p class="formmsg" id="measMsg" role="status"></p>
       <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the Setup values (voltages, scan time, flows, CPC model) to match the run. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
+    </div>
+    <div class="card" id="fit-card" data-detail>
+      <div><h3>Find the aerosol that explains your instruments</h3><p class="delta">Load what each instrument reported for the same aerosol and period. STREAM finds the size distribution and particle properties that best explain all of them at once, using the setup above (tubing, dryers, humidity, optics). Your data stay in your browser unless you choose to share them.</p></div>
+      <div id="fitRows" class="fitrows"></div>
+      <div class="runbar" id="fitProps"></div>
+      <div class="runbar">
+        <button type="button" id="fitRun">Find aerosol properties</button>
+        <button type="button" class="small" id="fitDemo">Fill with simulated data</button>
+        <span class="delta" id="fitStatus" role="status"></span>
+      </div>
+      <div id="fitOut" hidden>
+        <table class="fittable" id="fitTable"></table>
+        <div class="legend" id="fitLg"></div>
+        <div class="fitcharts"><div class="chart" id="fitChart"></div><div class="chart" id="fitRatio"></div></div>
+        <div class="runbar">
+          <button type="button" class="small" id="fitApply">Use these properties in the Setup</button>
+          <button type="button" class="small" id="fitShare">Share this dataset…</button>
+        </div>
+        <div id="fitShareBox" hidden class="sharebox">
+          <p class="delta">Sharing adds your dataset to STREAM's public collection on GitHub, under a CC BY 4.0 license, so others can test models against it. When several groups' data show the same disagreement for an instrument model, STREAM offers a community-corrected response for that model. You need a GitHub account.</p>
+          <div class="fld"><label for="shName">Your name</label><input id="shName" type="text"></div>
+          <div class="fld"><label for="shOrg">Affiliation</label><input id="shOrg" type="text"></div>
+          <div class="fld"><label for="shSite">Site and dates</label><input id="shSite" type="text" placeholder="e.g. Potsdam NY, 2026-11-03 to 11-05"></div>
+          <div class="fld"><label for="shNote">Notes</label><input id="shNote" type="text" placeholder="aerosol type, conditions, calibrations"></div>
+          <label class="chk"><input type="checkbox" id="shLic"> I may share these data, and agree to release them under CC BY 4.0</label>
+          <div class="runbar"><button type="button" class="small" id="shGo">Download the dataset file and open the upload page</button></div>
+          <p class="formmsg" id="shMsg" role="status"></p>
+        </div>
+      </div>
+      <p class="delta"><b>File format:</b> one file per instrument, as the instrument reports it: lower bin edge, upper bin edge, dN/dlogDp (cm⁻³). Two columns (bin midpoint, dN/dlogDp) also work. Diameters in nm, or µm if the header says so. SMPS in mobility diameter, APS in aerodynamic diameter, optical counters in their own (calibration-particle) diameter. Average over the same period for all instruments.</p>
     </div>
     <div class="results">
       <div class="card">
@@ -335,7 +415,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
   </section>
 
-  <section class="sec" id="models" aria-labelledby="h-models">
+  <section class="sec" id="models" aria-labelledby="h-models" data-detail>
     <div class="sec-head">
       <h2 id="h-models">Models</h2>
       <span class="eyebrow">Truth generates the data · A and B invert it</span>
@@ -350,7 +430,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     </div>
   </section>
 
-  <section class="sec" id="library" aria-labelledby="h-lib">
+  <section class="sec" id="library" aria-labelledby="h-lib" data-detail>
     <div class="sec-head">
       <h2 id="h-lib">Community library</h2>
       <span class="pill" id="libstate">Connecting…</span>
@@ -491,6 +571,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <span class="privacy">This site counts visits and feature use with GoatCounter, which uses no cookies and collects no personal information. Feedback you choose to send, including your name, goes only to the STREAM team at Clarkson University.</span></footer>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script>/*BACKEND*/</script>
 <script>/*CATALOG*/</script>
 <script type="text/plain" id="engine-src">/*ENGINE*/</script>
 <script>
@@ -559,6 +641,7 @@ window.STREAM_SITE = {
     decarlo2004: { t: "DeCarlo, P. F., Slowik, J. G., Worsnop, D. R., Davidovits, P., & Jimenez, J. L. (2004). Particle morphology and density characterization by combined mobility and aerodynamic diameter measurements. Part 1: Theory. Aerosol Sci. Technol., 38, 1185–1205." },
     wj1987: { t: "Wang, H.-C., & John, W. (1987). Particle density correction for the aerodynamic particle sizer. Aerosol Sci. Technol., 6, 191–198." },
     pl2003: { t: "Peters, T. M., & Leith, D. (2003). Concentration measurement and counting efficiency of the aerodynamic particle sizer 3321. J. Aerosol Sci., 34, 627–634." },
+    bh1983: { t: "Bohren, C. F., & Huffman, D. R. (1983). Absorption and Scattering of Light by Small Particles. Wiley. (BHMIE algorithm)" },
     mertes1995: { t: "Mertes, S., Schröder, F., & Wiedensohler, A. (1995). The particle detection efficiency curve of the TSI-3010 CPC as a function of the temperature difference between saturator and condenser. Aerosol Sci. Technol., 23, 257–261." },
   };
 
@@ -600,13 +683,15 @@ window.STREAM_SITE = {
       ["planned:wj", "Non-Stokes correction, Wang & John (1987): planned", ["wj1987"], true] ] },
     { key: "aps_eff", label: "APS counting efficiency", sub: "detection and inlet", opts: [
       ["curve", "Lower detection and inlet cut curves", ["pl2003"]], ["none", "Ignored (100%)", []] ] },
+    { key: "ops_ri", label: "Optical sizing", sub: "light scattered → size (inversions only)", opts: [
+      ["aerosol", "Mie theory with the aerosol's refractive index", ["bh1983"]], ["calibration", "Calibration-particle sizes, as the instrument reports", ["bh1983"]] ] },
   ];
   const CURRENT = { slip: "kim2005", line_diff: "gk1949", line_settle: "thomas", line_bend: "pui1987", impactor: "stk50",
     charging: "w88", charges: "multiple", dma_tf: "stolzenburg1988", dma_loss: "gk_leff", scanning: "trajectory",
-    cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi" };
+    cpc_eff: "exp_d50", cpc_response: "mixing", growth: "kappa", aps_conv: "stokes", aps_eff: "curve", shape: "chi", ops_ri: "aerosol" };
   const LEGACY = { slip: "davies1945", line_diff: "none", line_settle: "none", line_bend: "none", impactor: "none",
     charging: "w88", charges: "single", dma_tf: "triangle", dma_loss: "none", scanning: "steady",
-    cpc_eff: "none", cpc_response: "fixed_delay", growth: "none", aps_conv: "none", aps_eff: "none", shape: "sphere" };
+    cpc_eff: "none", cpc_response: "fixed_delay", growth: "none", aps_conv: "none", aps_eff: "none", shape: "sphere", ops_ri: "calibration" };
   const COLS = [
     { id: "truth", label: "Truth", sub: "generates the data", color: "var(--s-truth)" },
     { id: "A", label: "Inversion A", sub: "dashed line", color: "var(--s-a)" },
@@ -717,7 +802,7 @@ window.STREAM_SITE = {
       max_charge: Math.max(1, Math.min(8, Math.round(num("kmax")))),
       dma_Leff: num("leff"),
       r1: 9.37e-3, r2: $("col").value === "nano" ? 19.05e-3 : 19.61e-3, L: $("col").value === "nano" ? 0.04987 : 0.44369,
-      kappa: Math.max(0, num("kappa")), chi: Math.max(1, num("chi")), rh_src: Math.min(Math.max(num("rhsrc"), 0), 98) / 100,
+      kappa: Math.max(0, num("kappa")), n_re: Math.min(Math.max(num("nre"), 1), 3), n_im: Math.min(Math.max(num("nim"), 0), 2), chi: Math.max(1, num("chi")), rh_src: Math.min(Math.max(num("rhsrc"), 0), 98) / 100,
       dil: Math.max(1, num("dil") || 1),
     };
     const bad = Object.entries(p).find(([, v]) => !isFinite(v));
@@ -729,18 +814,27 @@ window.STREAM_SITE = {
     const apsBase = apsOn ? { Q: num("apsQ") / 60000, t: num("apsT"), d50lo: num("apsLo") * 1e-6, cut: num("apsCut") * 1e-6, res: num("apsRes") } : null;
     if (apsBase && Object.values(apsBase).some((v) => !isFinite(v) || v <= 0)) throw new Error("Check the APS values: one field is empty or not positive.");
     const rhOut = Math.min(Math.max(num("dryRH"), 0), 98) / 100;
-    let aps = null;
+    let aps = null, ops = [];
+    const CATL = window.STREAM_CATALOG;
+    const opsEntry = $("opsOn").checked && CATL ? CATL.ops.find((m) => m.id === $("opsModel").value) : null;
     if (state.diagram) {
       const D = state.diagram;
       p.segments = D.smps.segments; p.rh_inst = D.smps.rh == null ? p.rh_src : D.smps.rh; p.dil = D.smps.dil;
       if (D.smps.impactorQ) p.impactor_Q = D.smps.impactorQ;
       if (apsBase && D.aps) aps = Object.assign({}, apsBase, { segments: D.aps.segments, rh: D.aps.rh == null ? p.rh_src : D.aps.rh, dil: D.aps.dil });
+      if (CATL) ops = (D.ops || []).map((o) => {
+        const j2 = Object.assign(CATL.opsJob(o.params, o.label), { segments: o.segments, rh: o.rh == null ? p.rh_src : o.rh, dil: o.dil });
+        const cr = o.params.response === "community" && o.params.model && CATL.community.responses[o.params.model];
+        if (cr) j2.factor = { x: cr.x_nm.map((v) => v * 1e-9), y: cr.factor };
+        return j2;
+      });
     } else {
       const shared = p.qa + (apsBase ? apsBase.Q : 0);
       const segs = [{ L: p.line_L, D: p.line_Dt, Q: shared, bends: p.line_bends, rh: p.rh_src }];
       if (dryOn) segs.push({ L: num("dryL"), D: num("dryD") * 1e-3, Q: shared, bends: 0, rh: rhOut });
       p.segments = segs; p.rh_inst = dryOn ? rhOut : p.rh_src;
       if (apsBase) aps = Object.assign({}, apsBase, { segments: segs, rh: p.rh_inst, dil: p.dil });
+      if (opsEntry) ops = [Object.assign(CATL.opsJob(CATL.opsParams(opsEntry), opsEntry.model), { segments: segs, rh: p.rh_inst, dil: p.dil })];
     }
     const custom = {};
     ["truth", "A", "B"].forEach((c) => Object.values(state.cfg[c]).forEach((v) => {
@@ -749,7 +843,7 @@ window.STREAM_SITE = {
         if (k) custom[v] = k.kind === "charging" ? { k1: k.k1, k2: k.k2 } : { x: k.x, y: k.y };
       }
     }));
-    return { params: p, modes, aps, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
+    return { params: p, modes, aps, ops, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
   }
 
   let timer = null, lastRun = null;
@@ -771,7 +865,7 @@ window.STREAM_SITE = {
     }
   }
   $("run").addEventListener("click", () => { window.streamTrack && window.streamTrack("run-simulation"); go(); });
-  const DIAGRAM_FIELDS = new Set(["lineL", "lineD", "lineB", "dil", "dryOn", "dryRH", "dryL", "dryD", "apsOn", "rhsrc"]);
+  const DIAGRAM_FIELDS = new Set(["lineL", "lineD", "lineB", "dil", "dryOn", "dryRH", "dryL", "dryD", "apsOn", "opsOn", "opsModel", "rhsrc"]);
   function dropDiagram(e) {
     if (state.diagram && e && e.target && DIAGRAM_FIELDS.has(e.target.id)) { state.diagram = null; showDiagramNote(); }
   }
@@ -780,7 +874,7 @@ window.STREAM_SITE = {
     if (!state.diagram) { n.hidden = true; return; }
     const D = state.diagram;
     n.hidden = false;
-    n.textContent = `Tubing, dryers and dilution come from the diagram: ${D.smps.segments.length} tube segment${D.smps.segments.length === 1 ? "" : "s"} to the DMA${D.aps ? ` and ${D.aps.segments.length} to the APS` : ""}. The sampling-line fields show an equivalent single tube. Editing them switches back to the fields.`;
+    n.textContent = `Tubing, dryers and dilution come from the diagram: ${D.smps.segments.length} tube segment${D.smps.segments.length === 1 ? "" : "s"} to the DMA${D.aps ? ` and ${D.aps.segments.length} to the APS` : ""}${D.ops && D.ops.length ? `, plus ${D.ops.length} optical spectrometer${D.ops.length === 1 ? "" : "s"}` : ""}. The sampling-line fields show an equivalent single tube. Editing them switches back to the fields.`;
   }
   $("train").addEventListener("input", dropDiagram);
   $("train").addEventListener("change", dropDiagram);
@@ -857,18 +951,22 @@ window.STREAM_SITE = {
     const B = { x: r.invB.dj.map((v) => v * 1e9), y: r.invB.x.map((v) => v * LN10) };
     const aps = r.aps ? { A: { x: r.aps.A.d.map((v) => v * 1e9), y: r.aps.A.y.map((v) => v * LN10) }, B: { x: r.aps.B.d.map((v) => v * 1e9), y: r.aps.B.y.map((v) => v * LN10) } } : null;
     const [lo, hi] = r.info.dRange.map((v) => v * 1e9);
-    const xmax = aps ? 20000 : 2000;
-    const logy = !!aps || $("logy").checked;
+    // optical channels with no counts are left out so they don't pull a log-scale line to the floor
+    const nz = (v) => { const k = v.y.map((y, i) => (y > 0 ? i : -1)).filter((i) => i >= 0); return { x: k.map((i) => v.d[i] * 1e9), y: k.map((i) => v.y[i] * LN10) }; };
+    const opsR = (r.ops || []).map((o) => ({ name: o.name, range: o.range, A: nz(o.A), B: nz(o.B) }));
+    const xmax = aps || opsR.some((o) => o.range[1] > 2.2e-6) ? 20000 : 2000;
+    const logy = !!aps || opsR.length > 0 || $("logy").checked;
     const meas = !!r.measured, ref = state.reference;
     $("c1sub").textContent = meas ? "Two inversions of your measured scan, with the aerosol entered in the Setup values for comparison" : "Input aerosol and the two inversions of the same simulated counts";
     $("c2sub").textContent = meas ? `Your scan in ${job.params.t_bin} s bins, the counts this setup should record for the Setup aerosol, and each inversion's fit` : "Counts per bin; shaded part comes from multiply charged particles";
-    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : []), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
+    const ymax = Math.max(...truthLog, ...A.y, ...B.y, ...(aps ? aps.A.y.concat(aps.B.y) : []), ...opsR.flatMap((o) => o.A.y.concat(o.B.y)).filter(Number.isFinite), ...(ref ? ref.y : [])) * (logy ? 2 : 1.08) || 1;
     const ymin = logy ? Math.max(ymax / 1e6, 1e-3) : 0;
     const rhInst = job.params.rh_inst != null ? job.params.rh_inst : job.params.rh_src;
     $("impInfo").textContent = r.info.impCut ? `Truth cut: ${Math.round(r.info.impCut * 1e9)} nm aerodynamic = ${Math.round(r.info.impCutGeo * 1e9)} nm dry particle size at this density, shape and RH.` : "No impactor in the Truth model.";
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
     const lg = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { name: meas ? "Measured scan, inversion A" : "SMPS, inversion A", color: "var(--s-a)", cls: "dash" }, { name: meas ? "Measured scan, inversion B" : "SMPS, inversion B", color: "var(--s-b)" }];
     if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
+    if (opsR.length) lg.push({ name: `${opsR.map((o) => o.name).join(", ")}: A (dots)`, color: "var(--s-a)", cls: "dash" }, { name: `${opsR.map((o) => o.name).join(", ")}: B (dots)`, color: "var(--s-b)" });
     if (aps) lg.push({ name: "APS, A (dots)", color: "var(--s-a)", cls: "dash" }, { name: "APS, B (dots)", color: "var(--s-b)" });
     legend($("lg1"), lg);
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
@@ -877,13 +975,16 @@ window.STREAM_SITE = {
       { name: "SMPS A", x: A.x, y: A.y, color: "var(--s-a)", dash: true, at: (v) => interpLog(A.x, A.y, v) },
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
+    opsR.forEach((o) => series.push(
+      { name: `${o.name} A`, x: o.A.x, y: o.A.y, color: "var(--s-a)", dash: true, width: 1, markers: o.A.x.length <= 70, at: (v) => interpLog(o.A.x, o.A.y, v) },
+      { name: `${o.name} B`, x: o.B.x, y: o.B.y, color: "var(--s-b)", width: 1, markers: o.B.x.length <= 70, at: (v) => interpLog(o.B.x, o.B.y, v) }));
     if (ref) series.push({ name: "Reference", x: ref.x, y: ref.y, color: "var(--s-mc)", width: 1.5, markers: ref.x.length <= 60, at: (v) => interpLog(ref.x, ref.y, v) });
     if (aps) series.push(
       { name: "APS A", x: aps.A.x, y: aps.A.y, color: "var(--s-a)", dash: true, width: 1.25, markers: true, at: (v) => interpLog(aps.A.x, aps.A.y, v) },
       { name: "APS B", x: aps.B.x, y: aps.B.y, color: "var(--s-b)", width: 1.25, markers: true, at: (v) => interpLog(aps.B.x, aps.B.y, v) });
     drawChart($("c1"), {
       label: "Size distribution: truth and inversions",
-      x: { domain: [3, xmax], log: true, ticks: aps ? [3, 10, 100, 1000, 10000] : [3, 10, 30, 100, 300, 1000], title: aps ? "Particle diameter, dry (nm)" : "Mobility diameter, dry (nm)", fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
+      x: { domain: [3, xmax], log: true, ticks: xmax > 2000 ? [3, 10, 100, 1000, 10000] : [3, 10, 30, 100, 300, 1000], title: aps || opsR.length ? "Particle diameter, dry (nm)" : "Mobility diameter, dry (nm)", fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
       y: { domain: [ymin, ymax], log: logy, ticks: logy ? decades : niceTicks(0, ymax, 5), title: "dN/dlogDp (cm⁻³)", fmtv: (v) => v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2) },
       bands: [[3, lo], [hi, Math.min(hi * 1.0001, xmax)]].filter((b) => b[1] > b[0]),
       series,
@@ -936,6 +1037,22 @@ window.STREAM_SITE = {
         <tr><td><span class="sw2" style="background:var(--s-a)"></span>APS with inversion A models</td>${cell(NA, N1)}<td class="num">${isFinite(peak(r.aps.A)) ? peak(r.aps.A).toFixed(2) : "—"}</td><td></td><td></td></tr>
         <tr><td><span class="sw2" style="background:var(--s-b)"></span>APS with inversion B models</td>${cell(NB, N1)}<td class="num">${isFinite(peak(r.aps.B)) ? peak(r.aps.B).toFixed(2) : "—"}</td><td></td><td></td></tr></tbody>`;
     }
+    if (r.ops && r.ops.length) {
+      // number within each instrument's reported range, from bin totals (y · ln(hi/lo))
+      // whole reported bins inside [a, b]: their number, and the true number over exactly those bins
+      const binN = (o, a, b) => { let s = 0, lo = Infinity, hi = 0; for (let i = 0; i < o.d.length; i++) if (o.lo[i] >= a && o.hi[i] <= b) { s += o.y[i] * Math.log(o.hi[i] / o.lo[i]); lo = Math.min(lo, o.lo[i]); hi = Math.max(hi, o.hi[i]); } return { n: s, lo, hi }; };
+      const truthN = (a, b) => { let s = 0; const n = 400; for (let k = 0; k < n; k++) { const dd = a * Math.pow(b / a, (k + 0.5) / n); s += truthAt(dd) * Math.log(b / a) / n; } return s; };
+      html += `<thead><tr><th>Optical spectrometers</th><th class="num">N, cm⁻³</th><th class="num">Over</th><th></th><th></th></tr></thead><tbody>`;
+      r.ops.forEach((o) => {
+        // compare inside the range every inversion covers: the edge channels move when the assumed index changes
+        const a = o.range[0] * 1.5, b = Math.min(o.range[1] / 1.5, 20e-6), N0 = truthN(a, b);
+        const fmtD = (v) => (v >= 1e-6 ? +(v * 1e6).toFixed(1) + " µm" : Math.round(v * 1e9) + " nm"), rng = `${fmtD(a)}–${fmtD(b)}`;
+        const cnt = Math.round(o.counts.reduce((x, y) => x + y, 0));
+        html += `<tr><td><span class="sw2" style="background:var(--s-truth)"></span>${esc(o.name)} · truth, dry · ${cnt.toLocaleString()} counts</td>${cell(N0)}<td class="num">${rng}</td><td></td><td></td></tr>
+          ${[["A", "var(--s-a)"], ["B", "var(--s-b)"]].map(([k, col]) => { const v = binN(o[k], a, b); return `<tr><td><span class="sw2" style="background:${col}"></span>${esc(o.name)}, inversion ${k}</td>${v.hi > v.lo ? cell(v.n * N0 / truthN(v.lo, v.hi), N0) : cell(NaN)}<td></td><td></td><td></td></tr>`; }).join("")}`;
+      });
+      html += `</tbody>`;
+    }
     $("summary").innerHTML = html;
   }
 
@@ -971,13 +1088,13 @@ window.STREAM_SITE = {
 
   let db = null, user = null;
   async function addContrib(doc, msgId, form) {
-    if (!db) { msg(msgId, "The shared library isn't available in this view. Sign in to claude.ai to contribute.", true); return; }
+    if (!db) { msg(msgId, "The shared library isn't available right now. Try reloading the page.", true); return; }
     try {
       await db.collection("contrib").add(Object.assign(doc, { by: state.me || "", at: new Date().toISOString() }));
       msg(msgId, "Added. It now appears in the model lists, marked unreviewed.");
       form.reset();
     } catch (e) {
-      msg(msgId, e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
+      msg(msgId, e && e.code === "not_signed_in" ? "Sign in with GitHub (top of the page) to contribute." : e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
         e && e.code === "quota_exceeded" ? "The library is full. Ask an editor to remove old entries." : "Couldn't save. Try again in a moment.", true);
     }
   }
@@ -1057,7 +1174,7 @@ window.STREAM_SITE = {
     try { state.me = user ? await user.id() : null; } catch (e) { state.me = null; }
     try { state.canReview = user ? !!(await user.canEdit()) : false; } catch (e) { state.canReview = false; }
     let canWrite = null; try { canWrite = user ? await user.can("data.write") : null; } catch (e) { canWrite = null; }
-    $("libstate").textContent = canWrite === false ? "Read-only access" : state.canReview ? "Connected · you can review" : "Connected";
+    $("libstate").textContent = canWrite === false ? (window.STREAM_BACKEND ? "Sign in to contribute" : "Read-only access") : state.canReview ? "Connected · you can review" : "Connected";
     $("libstate").className = "pill ok";
     db.collection("contrib").onSnapshot((snap) => {
       state.contribs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()))
@@ -1079,6 +1196,11 @@ window.STREAM_SITE = {
       const v = CAT.cpcParams(m); $("c50").value = v.d50_nm; $("c0").value = v.d0_nm; $("tau").value = v.tau_s;
     });
     ["c50", "c0", "tau"].forEach((id) => $(id).addEventListener("input", () => { $("cpcModel").value = ""; }));
+  }
+
+  if (CAT && CAT.ops) {
+    $("opsModel").innerHTML = CAT.ops.map((m) => `<option value="${esc(m.id)}">${esc(m.model)} · ${esc(m.maker)}</option>`).join("");
+    $("opsModel").addEventListener("change", () => { if (!$("opsOn").checked) { $("opsOn").checked = true; } schedule(); });
   }
 
   // ------------------------------------------------------------ measured data
@@ -1131,7 +1253,200 @@ window.STREAM_SITE = {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" })); a.download = "stream-example-scan.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
 
+  // ------------------------------------------------------------ fit aerosol properties to several instruments
+  const fit = { data: {}, last: null, worker: null, id: 0 };
+  // instruments in the current setup, with what the engine needs to model what each one reports
+  function fitInstruments() {
+    if (!lastRun) return [];
+    const j = lastRun.job, p = j.params, out = [{ key: "smps", kind: "smps", name: "SMPS (mobility)", rh: p.rh_inst, segments: p.segments, Q: p.qa }];
+    if (j.aps) out.push({ key: "aps", kind: "aps", name: "APS (aerodynamic)", rh: j.aps.rh, segments: j.aps.segments, aps: { Q: j.aps.Q, t: j.aps.t, d50lo: j.aps.d50lo, cut: j.aps.cut, res: j.aps.res } });
+    (j.ops || []).forEach((o, k) => {
+      const ops = Object.assign({}, o); const factor = ops.factor || null; delete ops.factor; delete ops.segments; delete ops.edgesCal;
+      out.push({ key: "ops" + k + ":" + o.name, kind: "ops", name: o.name + " (optical)", model: o.model, rh: o.rh, segments: o.segments, ops, factor });
+    });
+    return out;
+  }
+  function readBins(text) {
+    const rows = [], head = [];
+    text.split(/\r?\n/).forEach((line) => {
+      const L = line.trim(); if (!L) return;
+      const parts = L.split(/[,;\t]|\s+/).filter(Boolean).map(parseFloat);
+      if (parts.length < 2 || parts.slice(0, 2).some((v) => !isFinite(v))) { if (!rows.length) head.push(L.toLowerCase()); return; }
+      rows.push(parts);
+    });
+    const um = /µm|\bum\b|micron/.test(head.join(" ")), u = um ? 1e-6 : 1e-9;
+    let lo, hi, y;
+    if (rows.length && rows.every((r) => r.length >= 3 && isFinite(r[2]) && r[1] > r[0])) { lo = rows.map((r) => r[0] * u); hi = rows.map((r) => r[1] * u); y = rows.map((r) => r[2]); }
+    else {   // midpoints: edges at geometric means between neighbours
+      const mid = rows.map((r) => r[0] * u); y = rows.map((r) => r[1]);
+      const e = mid.map((v, i) => (i === 0 ? v / Math.sqrt(mid[1] / v) : Math.sqrt(mid[i - 1] * v))); e.push(mid[mid.length - 1] * Math.sqrt(mid[mid.length - 1] / mid[mid.length - 2]));
+      lo = e.slice(0, -1); hi = e.slice(1);
+    }
+    const ord = lo.map((v, i) => i).sort((a, b) => lo[a] - lo[b]);
+    return { lo: ord.map((i) => lo[i]), hi: ord.map((i) => hi[i]), y: ord.map((i) => (isFinite(y[i]) ? y[i] : NaN)) };
+  }
+  const PROPS = [
+    ["n_re", "Refractive index", (I) => I.some((i) => i.kind === "ops"), "needs an optical counter"],
+    ["n_im", "Absorption (imaginary index)", (I) => I.filter((i) => i.kind === "ops").length >= 2, "needs two optical counters"],
+    ["rho", "Density", (I) => I.some((i) => i.kind === "aps") && I.some((i) => i.kind !== "aps"), "needs an APS and another instrument"],
+    ["chi", "Shape factor", (I) => I.some((i) => i.kind === "aps") && I.some((i) => i.kind === "smps"), "needs an APS and an SMPS"],
+    ["kappa", "Hygroscopicity κ", (I) => { const r = I.map((i) => i.rh || 0); return Math.max(...r) - Math.min(...r) > 0.2; }, "needs instruments at different humidity"],
+  ];
+  function renderFitRows() {
+    const I = fitInstruments();
+    $("fitRows").innerHTML = I.length ? I.map((ins, k) => {
+      const dat = fit.data[ins.key], comm = ins.model && CAT && CAT.community && CAT.community.responses[ins.model];
+      return `<div class="fitrow"><b>${esc(ins.name)}</b><label class="small filebtn">${dat ? "Replace" : "Load data"}<input type="file" data-k="${esc(ins.key)}" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+        ${dat ? `<span class="delta">${dat.lo.length} bins, ${Math.round(dat.lo[0] * 1e9)}–${Math.round(dat.hi[dat.hi.length - 1] * 1e9)} nm${dat.simulated ? ", simulated" : ""}</span><button type="button" class="small" data-rm="${esc(ins.key)}">Remove</button>` : `<span class="delta">no data</span>`}
+        ${comm ? `<label class="chk"><input type="checkbox" data-comm="${esc(ins.key)}" ${fit.data[ins.key] && fit.data[ins.key].comm ? "checked" : ""}> community-corrected response (${comm.datasets} datasets)</label>` : ""}</div>`;
+    }).join("") : `<p class="delta">Run the simulation first; the instruments come from the setup.</p>`;
+    const have = I.filter((i) => fit.data[i.key]);
+    $("fitProps").innerHTML = `<span class="delta">Fit:</span> <label class="chk"><input type="checkbox" checked disabled> Size distribution (1–3 modes)</label>` +
+      PROPS.map(([k, lab, ok, why]) => { const can = ok(have); return `<label class="chk" title="${can ? "" : esc(why)}"><input type="checkbox" id="fp-${k}" ${can ? (fit["sel_" + k] !== false ? "checked" : "") : "disabled"}> ${lab}${can ? "" : ` <small>(${why})</small>`}</label>`; }).join(" ");
+    $("fitRows").querySelectorAll("input[type=file]").forEach((inp) => inp.addEventListener("change", async (ev) => {
+      const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+      try { const b = readBins(await f.text()); if (b.lo.length < 3) throw new Error("Couldn't find at least three bins."); b.file = f.name; fit.data[inp.dataset.k] = b; $("fitStatus").textContent = ""; }
+      catch (err) { $("fitStatus").textContent = `${f.name}: ${err.message}`; }
+      renderFitRows();
+    }));
+    $("fitRows").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { delete fit.data[b.dataset.rm]; renderFitRows(); }));
+    $("fitRows").querySelectorAll("[data-comm]").forEach((b) => b.addEventListener("change", () => { if (fit.data[b.dataset.comm]) fit.data[b.dataset.comm].comm = b.checked; }));
+    PROPS.forEach(([k]) => { const el = $("fp-" + k); if (el && !el.disabled) el.addEventListener("change", () => { fit["sel_" + k] = el.checked; }); });
+  }
+  function fitWorker() {
+    if (fit.worker) return fit.worker;
+    const src = engineSrc + "\nself.onmessage = function (e) { try { const r = self.STREAM.retrieve(e.data.job, (pr) => self.postMessage({ id: e.data.id, progress: pr })); self.postMessage({ ok: true, id: e.data.id, r }); } catch (err) { self.postMessage({ ok: false, id: e.data.id, error: String(err && err.message || err) }); } };";
+    try { fit.worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { fit.worker = null; }
+    return fit.worker;
+  }
+  function measFor(I) {
+    return I.filter((i) => fit.data[i.key]).map((i) => {
+      const d = fit.data[i.key], comm = i.model && CAT && CAT.community && CAT.community.responses[i.model];
+      const factor = d.comm && comm ? { x: comm.x_nm.map((v) => v * 1e-9), y: comm.factor } : null;
+      return Object.assign({}, i, { lo: d.lo, hi: d.hi, y: d.y, factor });
+    });
+  }
+  function retrieveJob(extra) {
+    const p = Object.assign({}, lastRun.job.params);
+    return Object.assign({ params: p, custom: lastRun.job.custom, maxModes: 3, maxEvals: 400 }, extra);
+  }
+  function runRetrieve(job, done) {
+    const w = fitWorker(), id = ++fit.id;
+    if (!w) { try { done(null, (new Function("self", engineSrc + "\nreturn self.STREAM;"))({}).retrieve(job)); } catch (e) { done(e.message); } return; }
+    w.onmessage = (e) => { if (e.data.id !== fit.id) return; if (e.data.progress) { $("fitStatus").textContent = `Working… ${e.data.progress.evals} model evaluations`; return; } e.data.ok ? done(null, e.data.r) : done(e.data.error); };
+    w.postMessage({ id, job });
+  }
+  $("fitDemo").addEventListener("click", () => {
+    if (!lastRun) return;
+    const I = fitInstruments(), demoEdges = { smps: [10e-9, 600e-9, 113], aps: null };
+    const meas = I.map((i) => {
+      let lo, hi;
+      if (i.kind === "smps") { const E = Array.from({ length: 114 }, (_, k) => 10e-9 * Math.pow(60, k / 113)); lo = E.slice(0, -1); hi = E.slice(1); }
+      else if (i.kind === "aps") { const E = Array.from({ length: 52 }, (_, k) => 0.523e-6 * Math.pow(10, k / 32)); lo = E.slice(0, -1); hi = E.slice(1); }
+      else { const o = i.ops, E = Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels)); lo = E.slice(0, -1); hi = E.slice(1); }
+      return Object.assign({}, i, { lo, hi });
+    });
+    $("fitStatus").textContent = "Simulating what each instrument would report for the Setup aerosol…";
+    runRetrieve(retrieveJob({ predictOnly: true, meas, modes: lastRun.job.modes }), (err, r) => {
+      if (err) { $("fitStatus").textContent = "Couldn't simulate: " + err; return; }
+      let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      meas.forEach((m, k) => { fit.data[m.key] = { lo: m.lo, hi: m.hi, y: r.instruments[k].pred.map((v) => v * (1 + 0.08 * (2 * rnd() - 1))), simulated: true, file: "simulated" }; });
+      $("fitStatus").textContent = "Filled with what this setup would report, with 8% scatter. Change the Setup aerosol and run the fit to see whether it finds the original again.";
+      renderFitRows();
+    });
+  });
+  $("fitRun").addEventListener("click", () => {
+    if (!lastRun) return;
+    const meas = measFor(fitInstruments());
+    if (!meas.length) { $("fitStatus").textContent = "Load data for at least one instrument."; return; }
+    const fitSel = {}; PROPS.forEach(([k]) => { const el = $("fp-" + k); fitSel[k] = !!(el && el.checked && !el.disabled); });
+    $("fitRun").disabled = true; $("fitStatus").textContent = "Working…";
+    window.streamTrack && window.streamTrack("retrieve");
+    const t0 = performance.now();
+    runRetrieve(retrieveJob({ meas, fit: fitSel }), (err, r) => {
+      $("fitRun").disabled = false;
+      if (err) { $("fitStatus").textContent = "The fit failed: " + err; return; }
+      fit.last = { r, meas, fitSel };
+      $("fitStatus").textContent = `Done in ${Math.round((performance.now() - t0) / 1000)} s (${r.evals} model evaluations).`;
+      renderFit(r);
+    });
+  });
+  const PROP_FMT = { n_re: (v) => v.toFixed(3), n_im: (v) => v.toFixed(3), rho: (v) => Math.round(v) + " kg/m³", chi: (v) => v.toFixed(2), kappa: (v) => v.toFixed(2) };
+  function renderFit(r) {
+    $("fitOut").hidden = false;
+    const names = Object.fromEntries(PROPS.map(([k, lab]) => [k, lab]));
+    let h = `<thead><tr><th>Property</th><th class="num">Best fit</th><th class="num">Range (±1σ)</th><th></th></tr></thead><tbody>`;
+    r.fitted.forEach((k) => { const g = r.ranges[k] || {}; h += `<tr><td>${esc(names[k])}</td><td class="num">${PROP_FMT[k](r.theta[k])}</td><td class="num">${g.constrained ? `${PROP_FMT[k](g.lo)} – ${PROP_FMT[k](g.hi)}` : "—"}</td><td>${g.constrained ? "" : "<span class='delta'>not constrained by these data</span>"}</td></tr>`; });
+    r.modes.forEach((m, i) => { h += `<tr><td>Mode ${i + 1}</td><td class="num">${m[0] >= 10 ? Math.round(m[0]).toLocaleString() : m[0].toPrecision(2)} cm⁻³</td><td class="num">${m[1] < 1e-6 ? Math.round(m[1] * 1e9) + " nm" : (m[1] * 1e6).toFixed(2) + " µm"}, σg ${m[2].toFixed(2)}</td><td></td></tr>`; });
+    h += `<tr><td>Fit quality</td><td class="num">χ²/dof ${r.redchi2.toFixed(2)}</td><td></td><td class="delta">${r.redchi2 > 3 ? "Worse than 15% scatter per bin: the instruments disagree in a way these properties can't explain. See the ratio plot." : "Consistent with about 15% scatter per bin."}</td></tr></tbody>`;
+    $("fitTable").innerHTML = h;
+    const cols = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "var(--s-truth)", "#8a6d3b", "#5b8a3b"];
+    legend($("fitLg"), r.instruments.map((ins, k) => ({ name: `${ins.name}: data (dots), fit (line)`, color: cols[k % cols.length] })).concat([{ name: "Fitted aerosol, dry particle size", color: "var(--ink-3)", cls: "dash" }]));
+    const series = [], allY = [], LN10 = Math.log(10);
+    r.instruments.forEach((ins, k) => {
+      const x = ins.d.map((v) => v * 1e9), c = cols[k % cols.length];
+      const ok = x.map((_, i) => i).filter((i) => ins.y[i] > 0);
+      series.push({ name: ins.name + " data", x: ok.map((i) => x[i]), y: ok.map((i) => ins.y[i]), color: c, width: 0, noLine: true, markers: true, at: (v) => interpLog(x, ins.y, v) });
+      series.push({ name: ins.name + " fit", x, y: ins.pred, color: c, width: 1.5, at: (v) => interpLog(x, ins.pred, v) });
+      ok.forEach((i) => allY.push(ins.y[i]));
+    });
+    const gx = r.grid.d.map((v) => v * 1e9), gy = r.grid.n.map((v) => v * LN10);
+    series.push({ name: "Fitted aerosol", x: gx, y: gy, color: "var(--ink-3)", dash: true, width: 1, at: (v) => interpLog(gx, gy, v) });
+    const ymax = Math.max(...allY) * 3, ymin = Math.max(ymax * 1e-6, Math.min(...allY.filter((v) => v > 0)) / 3);
+    const decs = []; for (let e = Math.floor(Math.log10(ymin)); e <= Math.ceil(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
+    drawChart($("fitChart"), { label: "Instrument data and fit", x: { domain: [5, 20000], log: true, ticks: [10, 100, 1000, 10000], title: "Diameter as each instrument reports it (nm)", fmt: (v) => v + " nm" },
+      y: { domain: [ymin, ymax], log: true, ticks: decs, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) }, series });
+    const rs = r.instruments.map((ins, k) => { const x = ins.d.map((v) => v * 1e9), ok = x.map((_, i) => i).filter((i) => isFinite(ins.ratio[i])); return { name: ins.name, x: ok.map((i) => x[i]), y: ok.map((i) => ins.ratio[i]), color: cols[k % cols.length], width: 1, markers: true, at: (v) => interpLog(ok.map((i) => x[i]), ok.map((i) => ins.ratio[i]), v) }; });
+    drawChart($("fitRatio"), { label: "Measured divided by fitted", x: { domain: [5, 20000], log: true, ticks: [10, 100, 1000, 10000], title: "Diameter as each instrument reports it (nm)", fmt: (v) => v + " nm" },
+      y: { domain: [0.25, 4], log: true, ticks: [0.25, 0.5, 1, 2, 4], title: "Measured ÷ fitted", fmtv: (v) => v.toFixed(2) }, series: rs });
+  }
+  $("fitApply").addEventListener("click", () => {
+    const r = fit.last && fit.last.r; if (!r) return;
+    const set = (id, v) => { if ($(id) && v != null && isFinite(v)) $(id).value = +(+v).toPrecision(4); };
+    set("nre", r.theta.n_re); set("nim", r.theta.n_im); set("rho", r.theta.rho); set("chi", r.theta.chi); set("kappa", r.theta.kappa);
+    [1, 2, 3].forEach((k) => { const m = r.modes[k - 1]; set(`m${k}N`, m ? m[0] : 0); if (m) { set(`m${k}G`, m[1] * 1e9); set(`m${k}S`, m[2]); } });
+    go(); $("fitStatus").textContent = "The Setup now uses the fitted aerosol.";
+  });
+  $("fitShare").addEventListener("click", () => { $("fitShareBox").hidden = !$("fitShareBox").hidden; });
+  $("shGo").addEventListener("click", () => {
+    const L = fit.last; if (!L) return;
+    if (!$("shLic").checked) { msg("shMsg", "Tick the license box to share.", true); return; }
+    if (L.meas.some((m) => fit.data[m.key] && fit.data[m.key].simulated)) { msg("shMsg", "This dataset contains simulated data. Share measured data only.", true); return; }
+    const today = new Date().toISOString().slice(0, 10), slug = ($("shOrg").value || $("shName").value || "dataset").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "dataset";
+    const sub = {
+      format: "stream-submission/1", submitted: today, license: "CC-BY-4.0",
+      contributor: { name: $("shName").value.trim(), affiliation: $("shOrg").value.trim() }, site: $("shSite").value.trim(), notes: $("shNote").value.trim(),
+      setup: { params: lastRun.job.params, diagram: state.diagramGraph || null },
+      instruments: L.meas.map((m) => ({ name: m.name, kind: m.kind, model: m.model || null, rh: m.rh, segments: m.segments || null, ops: m.ops || null, aps: m.aps || null,
+        lo_m: m.lo, hi_m: m.hi, dNdlogDp_cm3: m.y, file: (fit.data[m.key] || {}).file || null })),
+      fit: { fitted: L.r.fitted, theta: L.r.theta, ranges: Object.fromEntries(Object.entries(L.r.ranges).map(([k, v]) => [k, { lo: v.lo, hi: v.hi }])), modes: L.r.modes, redchi2: L.r.redchi2 },
+    };
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(sub, null, 1)], { type: "application/json" })); a.download = `${today}-${slug}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    window.open("https://github.com/Clarkson-AIRLab/STREAM/upload/main/data/submissions", "_blank", "noopener");
+    msg("shMsg", `Saved ${today}-${slug}.json. On the GitHub page that opened, drag the file in and choose "Create a new branch and start a pull request". A maintainer reviews it before it joins the collection.`);
+    window.streamTrack && window.streamTrack("share-dataset");
+  });
+
+  // ------------------------------------------------------------ compact (single-screen) and detailed views
+  document.querySelectorAll("#train .stage").forEach((st2, i) => { if (i > 0) st2.setAttribute("data-detail", ""); });
+  (() => { const n = document.createElement("p"); n.className = "compact-note"; n.textContent = "Showing the aerosol only. Use Detailed view for the tubing, DMA, CPC, APS and optical settings, your measured data, and the model choices."; $("train").after(n); })();
+  function setView(detailed, save) {
+    document.body.classList.toggle("compact", !detailed);
+    $("viewToggle").setAttribute("aria-pressed", String(detailed));
+    $("viewToggle").textContent = detailed ? "Compact view" : "Detailed view";
+    if (save) { try { localStorage.setItem("stream.view", detailed ? "detailed" : "compact"); } catch (e) { /* storage unavailable */ } }
+  }
+  let savedView = null; try { savedView = localStorage.getItem("stream.view"); } catch (e) { savedView = null; }
+  setView(savedView === "detailed", false);
+  $("viewToggle").addEventListener("click", () => { setView(document.body.classList.contains("compact"), true); window.streamTrack && window.streamTrack("view-toggle"); });
+  // following a link to something hidden in the compact view opens the detailed view
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]'); if (!a || !document.body.classList.contains("compact")) return;
+    const t = document.querySelector(a.getAttribute("href")); if (t && t.closest("[data-detail]")) setView(true, true);
+  });
+
   const onRun = [];
+  onRun.push(renderFitRows);
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,
     readJob, drawChart, legend, interpLog, niceTicks, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
   renderLedger();

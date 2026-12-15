@@ -1,0 +1,5 @@
+{
+  "comment": "Public connection values for the STREAM page and bridges. Both are meant to be public; access is controlled by sign-in and the database's row-level rules. Never put the secret key or database password here.",
+  "url": "https://nsqwcgivsbbscwpmakev.supabase.co",
+  "publishable_key": "sb_publishable_8dolSSrY-PkOq44AVDuy5A_ZUi0s4uR"
+}

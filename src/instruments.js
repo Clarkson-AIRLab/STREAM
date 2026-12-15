@@ -1,6 +1,7 @@
 // STREAM instrument catalog.
 //
-// Every commercial instrument model STREAM knows about is one entry in this file. To add a model,
+// Every commercial instrument model STREAM knows about is one entry in this file (CPCs, optical
+// particle spectrometers, and whole instruments). To add a model,
 // copy an entry, change the values, give your source, and open a pull request. Nothing else in the
 // code needs to change: the diagram editor and the Setup values panel list every entry automatically.
 // You can also save a model from inside the app ("Save as my model") and download its entry.
@@ -146,11 +147,80 @@
       notes: "Ambient UFP monitor. D50 not found.", sources: [{ t: "AVL UFP monitor", u: "https://www.avl.com/en/testing-solutions/all-testing-products-and-software/emission-analysis-and-measurement/avl-ultrafine-particle-monitor" }] },
   ];
 
+  // ------------------------------------------------------------ optical particle spectrometers
+  // Entry fields:
+  //   wl_nm      light source: one wavelength in nm, or "white" (LED spectrum, see WHITE below)
+  //   angles     collection angle ranges in degrees from the forward beam, e.g. "33-75.2, 104.8-147"
+  //   cal_n      refractive index of the calibration particles at that wavelength (PSL unless noted)
+  //   dmin_nm, dmax_nm, channels   reported size range and number of channels (log-spaced edges)
+  //   sig        spread of the pulse height for one particle size, as a natural-log standard deviation
+  //   flow_lpm   sample flow through the sensing volume; sample_s: averaging time per distribution
+//   (block setting "merge": report every n channels combined, as when coarsening the bins)
+  // STREAM computes the light each particle scatters into the collection angles with Mie theory
+  // (full azimuth, unpolarized light), sets the channel thresholds from calibration particles of the
+  // channel-edge sizes, and sorts particles of the aerosol's own refractive index into those channels.
+  const OPS = [
+    { id: "dmt-uhsas", maker: "Droplet Measurement Technologies", model: "UHSAS", status: "current", wl_nm: 1054, angles: "33-75.2, 104.8-147", cal_n: 1.574,
+      dmin_nm: 60, dmax_nm: 1000, channels: 99, sig: 0.06, flow_lpm: 0.05, sample_s: 10, max_rate: 3000, assumed: ["sig", "flow_lpm"],
+      notes: "Intracavity Nd:YLF laser at about 1054 nm. Mangin mirror pair collects 33–147°, minus the 75.2–104.8° opening; the real optics do not cover the full circumference, which STREAM (like Lewis et al.'s digital UHSAS) assumes. PSL index 1.574 at 1054 nm (Miles et al. 2010). 99 bins, 60–1000 nm; above 1000 nm the response stops being monotonic. Count rate to 3000 particles/s. Sample flow assumed 50 cm³/min; set your own. STREAM reproduces the published digital UHSAS (Lewis et al. 2026), including the spurious modes near 600 and 850–930 nm for particles with a lower index than PSL.",
+      sources: [{ t: "DMT UHSAS operator manual (DOC-0210 Rev E), optical block", u: "https://manualshive.com/ru/manual/droplet/uhsas/2532829?page=14" },
+        { t: "Kupc et al. (2018), AMT 11, 369", u: "https://doi.org/10.5194/amt-11-369-2018" },
+        { t: "Lewis, Gasparik & Uin (2026), The impact of optical measurement techniques on measured aerosol particle size distributions, AS&T 60, 784–796", u: "https://doi.org/10.1080/02786826.2025.2609928" }, { t: "ARM UHSAS handbook (DOE/SC-ARM-TR-250)", u: "https://www.arm.gov/publications/tech_reports/handbooks/doe-sc-arm-tr-250.pdf" }] },
+    { id: "handix-pops", maker: "Handix Scientific", model: "POPS", status: "current", wl_nm: 405, angles: "38-142", cal_n: 1.615,
+      dmin_nm: 140, dmax_nm: 3000, channels: 32, sig: 0.07, flow_lpm: 0.18, sample_s: 10, assumed: ["cal_n"],
+      notes: "Portable (formerly Printed) Optical Particle Spectrometer, developed at NOAA CSL. 405 nm diode laser; spherical mirror collects 38–142°. Nominal flow 3 cm³/s (1–5 cm³/s). Pulse-height spread about 7% at 510 nm PSL. Mie resonances above about 600 nm make sizing sensitive to refractive index.",
+      sources: [{ t: "Gao et al. (2016), Aerosol Sci. Technol. 50, 88–99", u: "https://doi.org/10.1080/02786826.2015.1131809" },
+        { t: "Mei et al. (2020), Performance assessment of POPS, Sensors 20, 6294", u: "https://www.mdpi.com/1424-8220/20/21/6294/htm" }] },
+    { id: "grimm-11d", maker: "GRIMM (Durag)", model: "11-D", status: "current", wl_nm: 683, angles: "30-150", cal_n: 1.585,
+      dmin_nm: 253, dmax_nm: 35150, channels: 30, sig: 0.10, flow_lpm: 1.2, sample_s: 6, assumed: ["sig"],
+      notes: "Portable aerosol spectrometer (DustDecoder 11-D). 683 nm laser, light collected at 30–150°, PSL index 1.585 at 683 nm (Miles et al. 2010). 31 size channels from 0.253 to 35.15 µm, equally spaced on a log scale; STREAM uses the 30 closed bins. Its bins are about six times wider than the UHSAS's, which is why the UHSAS modes near 600 and 850 nm do not show in Grimm data (Lewis et al. 2026). STREAM's size grid stops at 20 µm.",
+      sources: [{ t: "Lewis, Gasparik & Uin (2026), AS&T 60, 784–796 (digital Grimm)", u: "https://doi.org/10.1080/02786826.2025.2609928" },
+        { t: "Durag / GRIMM DustDecoder 11-D", u: "https://www.durag.com/en/aerosol-research-and-science-5749.htm" },
+        { t: "GRIMM 11-D and SMPS+C product information (Environmental XPRT)", u: "https://www.environmental-expert.com/products/indoor-wide-range-aerosol-spectrometer-699909" }] },
+    { id: "noaa-cmass", maker: "NOAA CSL", model: "CMASS", status: "current", wl_nm: "white", angles: "78-102", cal_n: 1.59,
+      dmin_nm: 400, dmax_nm: 40000, channels: 64, sig: 0.15, flow_lpm: 5, sample_s: 10, assumed: ["wl_nm", "angles", "channels", "sig", "flow_lpm"],
+      notes: "Coarse-mode aerosol size spectrometer in NOAA's AMP suite: optical sizing with a large sensing volume and a white light source, 400 nm to 40 µm. The optics are not published; STREAM assumes a 90° ± 12° white-light design like Palas instruments. White light smooths the Mie resonances that complicate laser OPCs. STREAM's size grid stops at 20 µm.",
+      sources: [{ t: "NOAA CSL, Aerosol Microphysical Properties (AMP) suite", u: "https://csl.noaa.gov/groups/csl2/instruments/amp/" }] },
+  ];
+  // Assumed white-LED spectrum (blue peak plus phosphor), [λ nm, weight]
+  const WHITE = [[450, 0.6], [490, 0.45], [530, 0.8], [570, 1], [610, 0.9], [650, 0.6], [690, 0.3]];
+  // Engine input for an optical spectrometer from block parameters.
+  function opsJob(prm, name) {
+    const wl = String(prm.wl_nm).trim().toLowerCase() === "white" ? WHITE : [[+prm.wl_nm || 633, 1]];
+    const wsum = wl.reduce((a, v) => a + v[1], 0);
+    const ranges = String(prm.angles || "").split(/[,;]/).map((r) => r.split(/[-–]/).map(parseFloat)).filter((r) => r.length === 2 && r.every(isFinite) && r[1] > r[0] && r[0] >= 0 && r[1] <= 180);
+    return { name: name || "OPC", model: prm.model || null, wl: wl.map(([l, w]) => [l * 1e-9, w / wsum]), ranges: ranges.length ? ranges : [[30, 150]], cal: [+prm.cal_n || 1.59, 0],
+      dmin: (+prm.dmin_nm || 100) * 1e-9, dmax: (+prm.dmax_nm || 3000) * 1e-9, channels: Math.max(2, Math.min(200, Math.round(+prm.channels || 32))),
+      sig: Math.max(0.005, +prm.sig || 0.08), Q: (+prm.flow_lpm || 0.1) / 60000, t: +prm.sample_s || 10, merge: Math.max(1, Math.round(+prm.merge || 1)) };
+  }
+  function opsParams(e) { return { wl_nm: e.wl_nm, angles: e.angles, cal_n: e.cal_n, dmin_nm: e.dmin_nm, dmax_nm: e.dmax_nm, channels: e.channels, sig: e.sig, flow_lpm: e.flow_lpm, sample_s: e.sample_s }; }
+
   // ------------------------------------------------------------ systems (templates built from data)
   // A system is a whole instrument made of blocks. Node fields: k (local key), type, label, x, y,
   // params, model (catalog id). Edge fields: from, to, plus tube values. Add one here and it appears
   // as a template card.
   const SYSTEMS = [
+    { key: "smps-optical", name: "SMPS + UHSAS, POPS, CMASS", maker: "",
+      desc: "Dried sample split to an SMPS and three optical spectrometers, to compare optical and mobility sizing of the same aerosol.",
+      aerosol: [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]],
+      notes: "Optical sizes depend on refractive index. Set the aerosol's refractive index in the Setup values, and compare inversion A (calibration-particle sizes, as the instruments report) with B (the aerosol's own index).",
+      sources: [],
+      nodes: [
+        { k: "s", type: "source", label: "Aerosol source", x: 80, y: 200, params: { rh_pct: 60 } },
+        { k: "dr", type: "dryer", label: "Dryer", x: 230, y: 200, params: { rh_out_pct: 10, length_m: 0.6 } },
+        { k: "sp", type: "splitter", label: "Flow splitter", x: 380, y: 200 },
+        { k: "n", type: "neutralizer", label: "Neutralizer", x: 540, y: 60 },
+        { k: "d", type: "dma", label: "DMA (long)", x: 700, y: 60 },
+        { k: "c", type: "cpc", label: "CPC 3750", x: 860, y: 60, model: "tsi-3750" },
+        { k: "u", type: "ops", label: "UHSAS", x: 600, y: 160, model: "dmt-uhsas" },
+        { k: "p", type: "ops", label: "POPS", x: 600, y: 250, model: "handix-pops" },
+        { k: "m", type: "ops", label: "CMASS", x: 600, y: 340, model: "noaa-cmass" },
+      ],
+      edges: [
+        { from: "s", to: "dr", length_m: 1, id_mm: 9.5 }, { from: "dr", to: "sp", length_m: 0.2, id_mm: 9.5 },
+        { from: "sp", to: "n", length_m: 0.3, id_mm: 4.6 }, { from: "n", to: "d" }, { from: "d", to: "c", length_m: 0.2, id_mm: 4.6 },
+        { from: "sp", to: "u", length_m: 0.5, id_mm: 4.6 }, { from: "sp", to: "p", length_m: 0.5, id_mm: 4.6 }, { from: "sp", to: "m", length_m: 0.5, id_mm: 9.5 },
+      ] },
     { key: "wps", name: "MSP WPS 1000XP", maker: "MSP (now TSI)",
       desc: "Wide-range particle spectrometer: 1.0 L/min inlet split into a DMA–CPC (0.3 L/min, 10–500 nm) and a laser particle spectrometer (0.7 L/min, 0.35–10 µm).",
       aerosol: [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [10, 2e-6, 1.8]],
@@ -187,6 +257,8 @@
     return { d50_nm: e.d50_nm, d0_nm: +d0.toFixed(2), tau_s: +tau.toFixed(3), d0from, taufrom };
   }
 
-  const api = { cpc: CPC, systems: SYSTEMS, cpcParams };
+  // Community-corrected responses: written by tools/analyze_submissions.js from shared datasets (data/), inlined by build.py
+  const COMMUNITY = (typeof root !== "undefined" && root.STREAM_COMMUNITY) || { responses: {} };
+  const api = { cpc: CPC, ops: OPS, systems: SYSTEMS, cpcParams, opsJob, opsParams, community: COMMUNITY };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM_CATALOG = api;
 })(typeof self !== "undefined" ? self : this);

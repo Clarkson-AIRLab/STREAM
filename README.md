@@ -22,6 +22,17 @@ Aerosol measurements are rarely made with a single instrument under ideal condit
 
 STREAM brings these developments to users as selectable, referenced models. Once a model is validated, every user can apply it, including to archived raw data.
 
+## Signing in (GitHub Pages)
+
+On the hosted page, **Sign in with GitHub** (top right) connects to the lab's
+Supabase project. Signed in, you can add to the community library, save setups
+(private unless you tick *Share with everyone*), and make instrument streams
+for the bridge programs in `bridge/`. Editors (listed in the `editors` table)
+can mark library entries reviewed. Without signing in, the simulator works as
+before and the public library is visible. When the page is opened inside
+claude.ai it keeps using claude.ai's own storage. Backend details:
+`supabase/README.md`.
+
 ## What the prototype does
 
 - **Builds the setup.** Start from a template, draw the setup in a drag-and-connect diagram editor, or upload an image of a schematic for Claude to read and convert into a diagram you can check and correct.
@@ -45,6 +56,7 @@ STREAM brings these developments to users as selectable, referenced models. Once
 | DMA | Triangular (Knutson & Whitby, 1975) or diffusing (Stolzenburg, 1988) transfer function; scanning approximation; diffusion losses |
 | CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 48 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
 | APS | Time-of-flight sizing with density and shape conversion (Stokes regime); counting efficiency |
+| Optical spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index; optional merging of channels. UHSAS and Grimm checked against Lewis et al. (2026) and Ernie Lewis's Mie routines |
 
 Planned: full scanning DMA transfer functions (Dubey & Dhaniyala, 2008, 2011), integrated DMA–CPC response (Mai et al., 2018), non-Stokes APS correction, optical particle counters, low-cost sensors, and composition instruments including aerosol mass spectrometer lens transmission and collection efficiency.
 
@@ -58,6 +70,8 @@ Manufacturers rarely give every value STREAM needs, so some are derived:
 - **Mixing time τ** comes from the specified response time: T95 = 3τ, T90 = 2.3τ, T10–90 = 2.2τ.
 
 Values that are estimates rather than manufacturer specifications are listed under `assumed` and shown in the app. Replace them with your instrument's calibration certificate where you can.
+
+Optical particle spectrometers are listed under `ops`: wavelength (or white light), collection angles, calibration-particle refractive index, size range, channels and pulse-height spread. The UHSAS and POPS values come from the manufacturer manual and published papers. The CMASS optics are not published, so its entry is mostly estimates and says so.
 
 Whole instruments, such as the MSP WPS 1000XP, are defined the same way under `systems` and appear as templates.
 
@@ -73,7 +87,13 @@ In **Results → Your measured data**:
 - **Load measured scan.** A CSV with time from the start of the up-scan (s) and CPC counts per record, or concentrations if the header says `cm-3` or `#/cc`. STREAM inverts it with assumptions A and B and plots it against the counts this setup should record. Set the Setup values to match the run. **Download an example scan file** shows the format.
 - **Load reference distribution.** Diameter (nm, or µm if the header says so) and dN/dlogDp from another instrument, overlaid on the inversions for validation.
 
+- **Find the aerosol that explains your instruments.** Load what each instrument in the setup reported (SMPS, APS, optical counters), as bin edges and dN/dlogDp. STREAM fits up to three lognormal modes together with refractive index, absorption, density, shape factor and hygroscopicity (whichever the instruments can constrain), and shows each instrument's data against the fit. Ranges come from the fit covariance, so trade-offs between properties widen them.
+
 Files stay in your browser. Live streaming from instruments is planned (see Project status).
+
+### Sharing data and community-corrected responses
+
+From the fit panel, **Share this dataset…** packages the data, setup and fit as a JSON file under CC BY 4.0 and opens GitHub's upload page for [`data/submissions`](data/). Shared datasets are reviewed and merged by pull request. `tools/analyze_submissions.js` looks across them for instrument models that disagree with the other instruments in the same way in at least 3 datasets from 2 groups, and writes a correction to `data/community-responses.json`. STREAM then offers a **Community-corrected** response for that model; the catalog response stays the default. See [data/README.md](data/README.md).
 
 ## Getting started
 
@@ -94,6 +114,8 @@ To work on the code:
 
 ## Recent updates
 
+- **Dec 2026** — Fit aerosol properties to several instruments at once; shared datasets and community-corrected responses; compact single-screen view
+- **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) with Mie scattering and a refractive-index setting for the aerosol
 - **Dec 2026** — Instrument catalog with 48 CPC models and the MSP WPS template; save your own models; invert measured scans and compare with reference distributions
 - **Nov 2026** — Trajectory-based scanning DMA transfer function
 - **Oct 2026** — Download probe signals and transfer functions as CSV; upload measured data and transfer functions for comparison
