@@ -57,3 +57,15 @@ for (const e of C.ops) {
   if (Math.abs(eB) > 0.05) { console.error("FAIL: optical inversion with the true index"); process.exit(1); }
 }
 console.log("OK");
+
+// UHSAS optics against Ernie Lewis's Mie routines (Ernie's_Mie_Routines.ipf v1.01, UHSAS panel):
+// partial scattering cross section into 33–75.2° and 104.8–147° at 1054 nm
+{
+  const inst = { key: "uhsas-check", wl: [[1054e-9, 1]], ranges: [[33, 75.2], [104.8, 147]] };
+  const ref = [[200, 1.40, 3.54682e-16], [600, 1.52, 2.30215e-13], [850, 1.60, 9.45064e-13], [1300, 1.52, 1.42798e-12]];
+  let worst = 0;
+  ref.forEach(([D, m, v]) => { worst = Math.max(worst, Math.abs(S.opticalSignal(inst, D * 1e-9, m, 0) / v - 1)); });
+  console.log(`UHSAS partial cross sections vs Ernie Lewis's code: largest difference ${(worst * 100).toFixed(3)}%`);
+  if (worst > 1e-4) { console.error("FAIL: UHSAS cross sections"); process.exit(1); }
+}
+console.log("OK");

@@ -126,6 +126,8 @@
     let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
     const t = (x - xs[lo]) / (xs[hi] - xs[lo] || 1); return ys[lo] + t * (ys[hi] - ys[lo]);
   }
+  // first index with xs[i] > x (xs ascending)
+  function upperIdx(xs, x) { let lo = 0, hi = xs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m + 1; else hi = m; } return lo; }
   // ---- Mie scattering (Bohren & Huffman 1983, BHMIE) ----
   // Mean of |S1|² and |S2|² (unpolarized light) at each cosine in mus, for a sphere with complex
   // refractive index mr + i·mi and size parameter x = πd/λ.
@@ -503,7 +505,9 @@
     // depends on its refractive index. Inversion turns thresholds back into sizes with an assumed index.
     const WATER_N = 1.333;
     const opsInst = (o) => ({ key: [o.wl.map((v) => v.join(":")).join(","), o.ranges.map((v) => v.join(":")).join(",")].join("/"), wl: o.wl, ranges: o.ranges });
-    const opsGrid = (o) => logspace(Math.log10(o.dmin * 0.35), Math.log10(Math.min(o.dmax * 1.6, 40e-6)), 260);
+    // fine size grid for the optical response: finer than the instrument channels, so the
+    // optical-to-geometric size mapping is resolved (coarser sampling smears or aliases it)
+    const opsGrid = (o) => { const a = o.dmin * 0.35, b = Math.min(o.dmax * 1.6, 40e-6); return logspace(Math.log10(a), Math.log10(b), Math.min(1600, Math.max(400, Math.ceil(Math.log(b / a) / Math.log(1 + 0.25 * (Math.pow(o.dmax / o.dmin, 1 / o.channels) - 1)))))); };
     const monotone = (arr) => { const m = Float64Array.from(arr); for (let i = 1; i < m.length; i++) m[i] = Math.max(m[i], m[i - 1]); return m; };
     // refractive index of a particle grown at rh (volume mixing with water)
     const wetIndex = (cfgG, dDry, rh) => {
@@ -520,18 +524,25 @@
       const ph = physics(g, cfg.slip, chiOf(cfg)), segs = o.segments && o.segments.length ? o.segments : S.segmentsFor(o.Q);
       const inst = opsInst(o), T = S.opsThresholds(o).map(Math.log), nc = T.length - 1, sig = Math.max(o.sig, 0.005);
       const rows = Array.from({ length: nc }, () => new Float64Array(nd)), qcc = o.Q * 1e6;
-      const dlo = o.dmin * 0.35, dhi = Math.min(o.dmax * 1.6, 40e-6);
+      // light scattered by this aerosol on the fine grid (dry size; wet size and index at the instrument)
+      const G = opsGrid(o), lnG = Array.from(G, Math.log);
+      const lnSG = Array.from(G, (dd) => { const w = wetIndex(cfg.growth, dd, o.rh); return Math.log(opticalSignal(inst, w.d, w.n, w.k)); });
+      const NSUB = 16;
       for (let i = 0; i < nd; i++) {
-        if (d[i] < dlo * 0.5) continue;
-        const w = wetIndex(cfg.growth, d[i], o.rh);
-        if (w.d > dhi) continue;
+        const l = lnd[i], h = 0.5 * dlnd[i];
+        if (l + h < lnG[0] || l - h > lnG[lnG.length - 1]) continue;
         const wgt = S.linePen(cfg, ph, d[i], segs) * dlnd[i] * qcc * o.t;
         if (!(wgt > 1e-14)) continue;
-        const x = Math.log(opticalSignal(inst, w.d, w.n, w.k));
-        for (let c = 0; c < nc; c++) {
-          const pr = 0.5 * (erf((T[c + 1] - x) / (Math.SQRT2 * sig)) - erf((T[c] - x) / (Math.SQRT2 * sig)));
-          if (pr > 1e-9) rows[c][i] = pr * wgt;
+        // average over the engine size cell, so channels narrower than the cell are filled correctly
+        const acc = new Float64Array(nc);
+        for (let k = 0; k < NSUB; k++) {
+          const ls = l - h + (2 * h) * (k + 0.5) / NSUB;
+          if (ls < lnG[0] || ls > lnG[lnG.length - 1]) continue;
+          const x = interpLin(lnG, lnSG, ls);
+          const c0 = Math.max(0, upperIdx(T, x - 6 * sig) - 1), c1 = Math.min(nc, upperIdx(T, x + 6 * sig) + 1);
+          for (let c = c0; c < c1; c++) acc[c] += 0.5 * (erf((T[c + 1] - x) / (Math.SQRT2 * sig)) - erf((T[c] - x) / (Math.SQRT2 * sig)));
         }
+        for (let c = 0; c < nc; c++) { const pr = acc[c] / NSUB; if (pr > 1e-9) rows[c][i] = pr * wgt; }
       }
       return rows;
     };
