@@ -204,6 +204,11 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 .contact-grid .card { display: grid; gap: 6px; align-content: start; }
 .contact-grid a { color: var(--accent); overflow-wrap: anywhere; }
 @media (max-width: 560px) { nav.site { margin-inline: -16px; padding: 0 16px; gap: 8px; } nav.site ul { -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent); padding-right: 24px; } }
+.acct { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.acct-name { font-size: 13px; color: var(--muted, #555); }
+.streams-dlg { max-width: 640px; width: calc(100% - 32px); border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 18px 20px; }
+.streams-dlg::backdrop { background: rgba(0,0,0,.35); }
+.streams-dlg textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; width: 100%; }
 /*DIAGRAM_CSS*/
 </style>
 
@@ -232,8 +237,25 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <span class="pill warn" title="Model implementations have not yet been checked against experiments">Unvalidated prototype</span>
       <button type="button" class="btn ghost" id="viewToggle" aria-pressed="false">Detailed view</button>
       <a class="btn ghost" href="#feedback">Send feedback</a>
+      <span class="acct" id="acct"></span>
     </div>
   </header>
+
+  <dialog class="streams-dlg" id="streams-dlg" aria-labelledby="st-h">
+    <div class="sec-head"><h2 id="st-h">Instrument streams</h2><button type="button" class="small" id="st-close">Close</button></div>
+    <p class="note">A stream is one instrument sending scans to STREAM. Each stream has a token that the bridge program on the instrument computer uses. Streams are private to you unless you share them.</p>
+    <div class="dg-saved" id="st-list"></div>
+    <form id="st-form" class="f2">
+      <label class="fl"><span>New stream name</span><input type="text" id="st-name" placeholder="e.g. AIRlab APS, room 123"></label>
+      <label class="fl"><span>Instrument</span><select id="st-inst" class="wide"><option value="tsi-3321">TSI APS 3321 (AIM exports)</option></select></label>
+      <div class="runbar"><button type="submit" class="small">Make stream</button><span class="formmsg" id="st-msg"></span></div>
+    </form>
+    <div id="st-token" hidden>
+      <p class="note"><b>Copy this now. The token is shown only once.</b> Save it as <code>stream_bridge.json</code> next to <code>aps_bridge.py</code> on the APS computer, and keep it private. Stream <code id="st-sid"></code>.</p>
+      <textarea id="st-cfg" class="wide" rows="6" readonly spellcheck="false"></textarea>
+      <div class="runbar"><button type="button" class="small" id="st-copy">Copy</button></div>
+    </div>
+  </dialog>
 
 <!--DIAGRAM_HTML-->
   <section class="sec" id="values" aria-labelledby="h-setup">
@@ -549,6 +571,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <span class="privacy">This site counts visits and feature use with GoatCounter, which uses no cookies and collects no personal information. Feedback you choose to send, including your name, goes only to the STREAM team at Clarkson University.</span></footer>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script>/*BACKEND*/</script>
 <script>/*CATALOG*/</script>
 <script type="text/plain" id="engine-src">/*ENGINE*/</script>
 <script>
@@ -1064,13 +1088,13 @@ window.STREAM_SITE = {
 
   let db = null, user = null;
   async function addContrib(doc, msgId, form) {
-    if (!db) { msg(msgId, "The shared library isn't available in this view. Sign in to claude.ai to contribute.", true); return; }
+    if (!db) { msg(msgId, "The shared library isn't available right now. Try reloading the page.", true); return; }
     try {
       await db.collection("contrib").add(Object.assign(doc, { by: state.me || "", at: new Date().toISOString() }));
       msg(msgId, "Added. It now appears in the model lists, marked unreviewed.");
       form.reset();
     } catch (e) {
-      msg(msgId, e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
+      msg(msgId, e && e.code === "not_signed_in" ? "Sign in with GitHub (top of the page) to contribute." : e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
         e && e.code === "quota_exceeded" ? "The library is full. Ask an editor to remove old entries." : "Couldn't save. Try again in a moment.", true);
     }
   }
@@ -1150,7 +1174,7 @@ window.STREAM_SITE = {
     try { state.me = user ? await user.id() : null; } catch (e) { state.me = null; }
     try { state.canReview = user ? !!(await user.canEdit()) : false; } catch (e) { state.canReview = false; }
     let canWrite = null; try { canWrite = user ? await user.can("data.write") : null; } catch (e) { canWrite = null; }
-    $("libstate").textContent = canWrite === false ? "Read-only access" : state.canReview ? "Connected · you can review" : "Connected";
+    $("libstate").textContent = canWrite === false ? (window.STREAM_BACKEND ? "Sign in to contribute" : "Read-only access") : state.canReview ? "Connected · you can review" : "Connected";
     $("libstate").className = "pill ok";
     db.collection("contrib").onSnapshot((snap) => {
       state.contribs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()))

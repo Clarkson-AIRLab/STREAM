@@ -83,5 +83,34 @@ insert into public.scans (stream_id, t_start, data)
 insert into checks select 'retention deletes only the old scan', public.delete_old_scans() = 1;
 insert into checks select 'recent scan kept', count(*) = 1 from public.scans;
 
+
+-- Library review: only editors can mark entries reviewed
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-000000000001', false);
+insert into public.library_entries (kind, name, body, visibility) values ('contrib', 'A curve', '{}', 'public');
+do $$ begin
+  perform public.set_reviewed((select id from public.library_entries limit 1), true);
+  insert into checks values ('non-editor cannot review', false);
+exception when others then
+  insert into checks values ('non-editor cannot review', true);
+end $$;
+do $$ begin
+  update public.library_entries set reviewed = true;
+  insert into checks values ('owner cannot set review mark directly', false);
+exception when insufficient_privilege then
+  insert into checks values ('owner cannot set review mark directly', true);
+end $$;
+reset role;
+insert into public.editors values ('bbbbbbbb-0000-0000-0000-000000000002');
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-000000000002', false);
+insert into checks select 'B sees public library entry', count(*) = 1 from public.library_entries;
+select public.set_reviewed((select id from public.library_entries limit 1), true);
+insert into checks select 'editor can review', bool_and(reviewed) from public.library_entries;
+delete from public.library_entries;
+reset role;
+insert into checks select 'editor can remove an entry', count(*) = 0 from public.library_entries;
+insert into checks select 'no email used as display name', count(*) = 0 from public.profiles where display_name like '%@%';
+
 select what, ok from checks;
 select case when bool_and(ok) then 'ALL ACCESS CHECKS PASSED' else 'SOME CHECKS FAILED' end from checks;

@@ -22,6 +22,17 @@ Aerosol measurements are rarely made with a single instrument under ideal condit
 
 STREAM brings these developments to users as selectable, referenced models. Once a model is validated, every user can apply it, including to archived raw data.
 
+## Signing in (GitHub Pages)
+
+On the hosted page, **Sign in with GitHub** (top right) connects to the lab's
+Supabase project. Signed in, you can add to the community library, save setups
+(private unless you tick *Share with everyone*), and make instrument streams
+for the bridge programs in `bridge/`. Editors (listed in the `editors` table)
+can mark library entries reviewed. Without signing in, the simulator works as
+before and the public library is visible. When the page is opened inside
+claude.ai it keeps using claude.ai's own storage. Backend details:
+`supabase/README.md`.
+
 ## What the prototype does
 
 - **Builds the setup.** Start from a template, draw the setup in a drag-and-connect diagram editor, or upload an image of a schematic for Claude to read and convert into a diagram you can check and correct.

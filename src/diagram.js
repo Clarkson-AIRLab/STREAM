@@ -547,6 +547,7 @@ Rules:
     try { sample = await window.claude.use("sample"); if (sample) { const caps = await sample.limits().catch(() => null); if (!caps || !caps.images) sample = null; } } catch (e) { sample = null; }
     $("dg-read").hidden = !sample;
     try { user = await window.claude.use("user"); db = await window.claude.use("db"); } catch (e) { db = null; }
+    if (window.STREAM_BACKEND) $("dg-share-wrap").hidden = !(window.STREAM_BACKEND.session);
     if (!db) return renderSaved();
     try { me = user ? await user.id() : null; canEdit = user ? !!(await user.canEdit()) : false; } catch (e) { /* stay read-only */ }
     db.collection("setups").onSnapshot((snap) => {
@@ -556,7 +557,7 @@ Rules:
   }
   async function renderSaved() {
     const box = $("dg-saved");
-    if (!db) { box.innerHTML = `<div class="empty">Sign in to claude.ai to save setups and load ones others have shared.</div>`; return; }
+    if (!db) { box.innerHTML = `<div class="empty">${window.STREAM_BACKEND ? "Saved setups are unavailable right now." : "Sign in to claude.ai to save setups and load ones others have shared."}</div>`; return; }
     if (!saved.length) { box.innerHTML = `<div class="empty">No saved setups yet. Build or upload one, then save it with a name.</div>`; return; }
     let names = {}; try { const ids = [...new Set(saved.map((s) => s.by).filter(Boolean))]; if (user && ids.length) names = await user.profiles(ids); } catch (e) { names = {}; }
     box.innerHTML = saved.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).map((s) => `<div class="row"><div class="nm"><b>${esc(s.name)}</b><small>${s.graph.nodes.length} blocks · ${esc((names[s.by] && names[s.by].name) || "Someone")} · ${esc(String(s.at || "").slice(0, 10))}${s.image ? " · with schematic" : ""}</small></div>
@@ -580,15 +581,16 @@ Rules:
   $("dg-saveform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const m = $("dg-savemsg"), name = $("dg-name").value.trim();
-    if (!db) { m.textContent = "Saving needs a signed-in claude.ai view."; m.className = "formmsg err"; return; }
+    if (!db) { m.textContent = window.STREAM_BACKEND ? "Saving is unavailable right now. Try reloading the page." : "Saving needs a signed-in claude.ai view."; m.className = "formmsg err"; return; }
     if (!name) { m.textContent = "Give the setup a name."; m.className = "formmsg err"; return; }
     const graph = { nodes: st.graph.nodes.map((n) => ({ id: n.id, type: n.type, label: n.label, x: Math.round(n.x), y: Math.round(n.y), params: n.params, userTF: n.userTF || null, exp: n.exp || null })), edges: st.graph.edges.map((e) => Object.assign({}, e, { userTF: e.userTF || null, exp: e.exp || null })) };
     try {
-      await db.collection("setups").add({ name: name.slice(0, 80), graph, image: st.image || null, by: me || "", at: new Date().toISOString() });
-      m.textContent = "Saved to the shared library."; m.className = "formmsg ok"; $("dg-name").value = "";
+      const share = !!(window.STREAM_BACKEND && $("dg-share").checked);
+      await db.collection("setups").add({ name: name.slice(0, 80), graph, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
+      m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and shared with everyone." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
       setSource("Saved · " + name);
     } catch (err) {
-      m.textContent = err && err.code === "invalid_argument" ? "Your access level doesn't allow saving. Ask the owner for Contributor access." : err && err.code === "quota_exceeded" ? "The library is full. Remove an old setup first." : "Couldn't save. Try again in a moment.";
+      m.textContent = err && err.code === "not_signed_in" ? "Sign in with GitHub (top of the page) to save setups." : err && err.code === "invalid_argument" ? "Your access level doesn't allow saving. Ask the owner for Contributor access." : err && err.code === "quota_exceeded" ? "The library is full. Remove an old setup first." : "Couldn't save. Try again in a moment.";
       m.className = "formmsg err";
     }
   });
