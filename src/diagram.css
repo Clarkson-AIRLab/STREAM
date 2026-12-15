@@ -26,7 +26,7 @@
 #dg-svg .edge.onpath { stroke: var(--accent); stroke-width: 2.5; }
 #dg-svg .edge.sel { stroke: var(--s-a); stroke-width: 3; }
 #dg-svg .edgehit { stroke: transparent; stroke-width: 14; fill: none; cursor: pointer; }
-#dg-svg .elabel { font: 400 10px var(--f-mono); fill: var(--ink-2); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+#dg-svg .elabel { font: 400 11px var(--f-mono); fill: var(--ink-2); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 #dg-svg .node rect.box { fill: var(--panel); stroke: var(--rule); stroke-width: 1.25; }
 #dg-svg .node.onpath rect.box { stroke: var(--accent); stroke-width: 1.75; }
 #dg-svg .node.sel rect.box { stroke: var(--s-a); stroke-width: 2.5; }
