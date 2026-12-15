@@ -88,9 +88,9 @@ footer .privacy { display: block; margin-top: 6px; }
 .fld label small { color: var(--ink-3); font-family: var(--f-mono); font-size: 0.7rem; }
 input[type=number], input[type=text], select, textarea {
   font: 400 0.82rem/1.3 var(--f-mono); color: var(--ink); background: var(--bg);
-  border: 1px solid var(--rule); border-radius: 4px; padding: 5px 6px;
+  border: 1px solid var(--rule); border-radius: 4px; padding: 0.31rem 0.38rem;
 }
-input[type=number] { width: 78px; text-align: right; font-variant-numeric: tabular-nums; }
+input[type=number] { width: 4.9rem; text-align: right; font-variant-numeric: tabular-nums; }
 input[type=text], textarea, select.wide { width: 100%; }
 textarea { min-height: 92px; resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -99,10 +99,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .modes .row input { width: 100%; min-width: 0; padding: 4px 4px; font-size: 0.76rem; }
 .modes .hd { font: 500 0.66rem/1 var(--f-mono); color: var(--ink-3); text-align: right; }
 
-button { font: 500 0.82rem/1 var(--f-body); border-radius: 4px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); padding: 7px 11px; cursor: pointer; }
+button { font: 500 0.82rem/1 var(--f-body); border-radius: 4px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); padding: 0.44rem 0.69rem; cursor: pointer; }
 button:hover { border-color: var(--ink-3); }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-button.small { padding: 4px 8px; font-size: 0.74rem; }
+button.small { padding: 0.25rem 0.5rem; font-size: 0.74rem; }
 button:disabled { opacity: 0.5; cursor: default; }
 .runbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
 .runbar .status { font: 400 0.8rem var(--f-mono); color: var(--ink-3); }
@@ -112,9 +112,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 14px; }
 .card { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r); padding: 14px; display: grid; gap: 10px; min-width: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.78rem; color: var(--ink-2); }
-.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.legend i { display: inline-block; width: 1.4em; height: 0; border-top: 0.15em solid; vertical-align: middle; margin-right: 0.45em; }
 .legend i.dash { border-top-style: dashed; }
-.legend i.fill { height: 10px; border: 0; border-radius: 2px; opacity: 0.35; }
+.legend i.fill { height: 0.8em; border: 0; border-radius: 2px; opacity: 0.35; }
 .chart { position: relative; width: 100%; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart text { font-family: var(--f-mono); font-size: 12.5px; fill: var(--ink-3); }
@@ -146,8 +146,8 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
 /* one-screen workspace (compact view, laptop-sized windows and up): diagram and its panel on top,
    results below, each part scrolling inside its own box */
 @media (min-width: 1000px) and (min-height: 560px) {
-  /* on big windows (or a zoomed-out browser) the whole workspace scales up with the window, up to 1.5× */
-  html:has(body.compact) { font-size: clamp(16px, min(1.05vw, 1.9vh), 24px); }
+  /* on big windows (or a zoomed-out browser) the whole workspace scales up with the window, with no upper limit, so it reads the same at any zoom */
+  html:has(body.compact) { font-size: clamp(16px, min(1.05vw, 1.9vh), 64px); }
   body.compact .wrap { max-width: none; padding: 6px 14px 12px; gap: 8px; }
   /* the page header's buttons ride in the navigation bar; the title is already there */
   body.compact { position: relative; }
@@ -222,7 +222,7 @@ body:not(.compact) .compact-note { display: none; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
 th { font: 500 0.7rem/1.2 var(--f-mono); color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
 td.num, th.num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
-.sw2 { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
+.sw2 { display: inline-block; width: 0.65rem; height: 0.65rem; border-radius: 2px; margin-right: 0.45rem; vertical-align: -1px; }
 .delta { color: var(--ink-3); font-size: 0.74rem; }
 .note { font-size: 0.8rem; color: var(--ink-2); background: var(--rule-2); border-radius: 4px; padding: 9px 11px; max-width: 100ch; }
 
@@ -549,9 +549,9 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
   <section class="sec simbar" id="simbar" aria-label="Run the simulation">
     <div class="runbar">
       <button class="primary" id="run" type="button">Run simulation</button>
-      <label class="chk">Temperature <input id="temp" type="number" value="23" step="1" style="width:64px"> °C</label>
+      <label class="chk">Temperature <input id="temp" type="number" value="23" step="1" style="width:4rem"> °C</label>
       <label class="chk"><input type="checkbox" id="noise" checked> Counting noise</label>
-      <label class="chk">Seed <input id="seed" type="number" value="1" step="1" min="1" style="width:56px"></label>
+      <label class="chk">Seed <input id="seed" type="number" value="1" step="1" min="1" style="width:3.5rem"></label>
       <span class="status" id="status">Loading…</span>
     </div>
     <p class="delta">The setup comes from the diagram above: select blocks and tubes to change them, then Apply to setup.</p>
