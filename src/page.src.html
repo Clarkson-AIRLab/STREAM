@@ -75,7 +75,10 @@ footer .privacy { display: block; margin-top: 6px; }
 
 /* setup train */
 .train { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
-[hidden] { display: none !important; }   /* hidden always wins over layout rules */
+[hidden] { display: none !important; }
+.cmpbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.cmpbar .fl { flex: 1 1 220px; }
+.cmph { margin: 0 0 4px; font-size: 0.86rem; }   /* hidden always wins over layout rules */
 .stage { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r); padding: 12px; display: grid; gap: 8px; align-content: start; position: relative; min-width: 0; }
 .stage .name { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .stage .name b { font: 600 0.95rem/1.2 var(--f-display); }
@@ -412,6 +415,22 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <div class="legend" id="lg2"></div>
         <div class="chart" id="c2"></div>
       </div>
+    </div>
+    <div class="card" id="cmpcard">
+      <div class="sec-head"><h3>Compare two instruments</h3><span class="eyebrow">over the sizes both cover</span></div>
+      <div class="cmpbar">
+        <label class="fl"><span>Instrument 1</span><select id="cmp1" class="wide"></select></label>
+        <button type="button" class="small" id="cmpSwap" title="Swap instruments 1 and 2">⇄</button>
+        <label class="fl"><span>Instrument 2</span><select id="cmp2" class="wide"></select></label>
+        <button type="button" class="small" id="cmpCsv">Download comparison (CSV)</button>
+      </div>
+      <p class="delta" id="cmpMsg"></p>
+      <div class="fitcharts" id="cmpCharts">
+        <div><h4 class="cmph">Ratio, 2 ÷ 1, against diameter</h4><div class="chart" id="cmpRatio"></div></div>
+        <div><h4 class="cmph">Instrument 2 against instrument 1</h4><div class="legend" id="cmpLg"></div><div class="chart" id="cmpScatter"></div></div>
+      </div>
+      <div class="tblwrap"><table id="cmpStats"></table></div>
+      <p class="note">Each point is one diameter. The instrument with fewer points per decade sets the diameters; the other is interpolated (log–log) to them. Sizes are as each instrument reports them after inversion, so compare like with like: an APS reports aerodynamic size unless its inversion converts it, and optical counters report calibration-equivalent size under inversion A.</p>
     </div>
     <div class="card">
       <div class="tblwrap"><table id="summary"></table></div>
@@ -948,6 +967,113 @@ window.STREAM_SITE = {
     el.innerHTML = items.map((i) => `<span><i class="${i.cls || ""}" style="${i.cls === "fill" ? "background:" : "border-color:"}${i.color}"></i>${i.name}</span>`).join("");
   }
 
+  // ------------------------------------------------------------ compare two instruments
+  const cmpPref = { a: null, b: null };
+  function defaultPair(sets) {
+    const inst = sets.filter((d) => !["truth", "ref"].includes(d.key));
+    const byB = inst.filter((d) => /B$/.test(d.key) || d.key.startsWith("meas:"));
+    if (byB.length >= 2) return [byB[0].key, byB[1].key];
+    if (inst.length >= 2) return [inst[0].key, inst[1].key];
+    return [sets[0] && sets[0].key, (sets[1] || sets[0] || {}).key];
+  }
+  function perDecade(d) { const lo = Math.min(...d.x), hi = Math.max(...d.x); return d.x.length / Math.max(Math.log10(hi / lo), 0.01); }
+  function compareSets(d1, d2) {
+    const ok = (d) => d.x.map((x, i) => [x, d.y[i]]).filter((p) => p[0] > 0 && p[1] > 0 && isFinite(p[1])).sort((a, b) => a[0] - b[0]);
+    const p1 = ok(d1), p2 = ok(d2);
+    if (p1.length < 2 || p2.length < 2) return { msg: "One of these has fewer than two sizes with particles." };
+    const lo = Math.max(p1[0][0], p2[0][0]), hi = Math.min(p1[p1.length - 1][0], p2[p2.length - 1][0]);
+    if (!(hi > lo)) return { msg: "These two don't share any sizes, so they can't be compared point by point." };
+    const base = perDecade(d1) <= perDecade(d2) ? 1 : 2;
+    const at = (p, x) => { const X = p.map((q) => q[0]), Y = p.map((q) => q[1]); return interpLog(X, Y, x); };
+    const xs = (base === 1 ? p1 : p2).map((q) => q[0]).filter((x) => x >= lo && x <= hi);
+    const rows = xs.map((x) => ({ d: x, y1: base === 1 ? p1.find((q) => q[0] === x)[1] : at(p1, x), y2: base === 2 ? p2.find((q) => q[0] === x)[1] : at(p2, x) })).filter((r) => r.y1 > 0 && r.y2 > 0 && isFinite(r.y1) && isFinite(r.y2));
+    if (rows.length < 2) return { msg: "Fewer than two shared sizes have particles in both." };
+    rows.forEach((r) => { r.ratio = r.y2 / r.y1; });
+    const lr = rows.map((r) => Math.log(r.ratio)), n = lr.length, mean = lr.reduce((a, v) => a + v, 0) / n;
+    const gsd = Math.exp(Math.sqrt(lr.reduce((a, v) => a + (v - mean) ** 2, 0) / Math.max(1, n - 1)));
+    const sorted = rows.map((r) => r.ratio).sort((a, b) => a - b), median = n % 2 ? sorted[(n - 1) / 2] : Math.sqrt(sorted[n / 2 - 1] * sorted[n / 2]);
+    const within = rows.filter((r) => r.ratio >= 0.8 && r.ratio <= 1.25).length / n;
+    // log–log fit of instrument 2 against instrument 1
+    const X = rows.map((r) => Math.log10(r.y1)), Y = rows.map((r) => Math.log10(r.y2)), mx = X.reduce((a, v) => a + v, 0) / n, my = Y.reduce((a, v) => a + v, 0) / n;
+    const sxx = X.reduce((a, v) => a + (v - mx) ** 2, 0), sxy = X.reduce((a, v, i) => a + (v - mx) * (Y[i] - my), 0), syy = Y.reduce((a, v) => a + (v - my) ** 2, 0);
+    const slope = sxx > 0 ? sxy / sxx : NaN, r2 = sxx > 0 && syy > 0 ? (sxy * sxy) / (sxx * syy) : NaN;
+    // number, surface and volume over the shared sizes (trapezoids in log10 D)
+    const integ = (key, w) => { let t = 0; for (let i = 1; i < rows.length; i++) { const dl = Math.log10(rows[i].d / rows[i - 1].d); t += 0.5 * (rows[i][key] * w(rows[i].d) + rows[i - 1][key] * w(rows[i - 1].d)) * dl; } return t; };
+    const N1 = integ("y1", () => 1), N2 = integ("y2", () => 1), S1 = integ("y1", (d) => Math.PI * (d * 1e-3) ** 2), S2 = integ("y2", (d) => Math.PI * (d * 1e-3) ** 2), V1 = integ("y1", (d) => Math.PI / 6 * (d * 1e-3) ** 3), V2 = integ("y2", (d) => Math.PI / 6 * (d * 1e-3) ** 3);
+    return { rows, lo, hi, base, gmr: Math.exp(mean), gsd, median, within, slope, r2, N1, N2, S1, S2, V1, V2 };
+  }
+  function renderCompare() {
+    const sets = (state.cmpBase || []).slice(), s1 = $("cmp1"), s2 = $("cmp2");
+    let finsts = []; try { finsts = fitInstruments(); } catch (e) { finsts = []; }
+    Object.entries(fit.data).forEach(([k, d]) => { const ins = finsts.find((q) => q.key === k); if (d && d.lo && d.lo.length >= 2) sets.push({ key: "meas:" + k, label: `Measured: ${ins ? ins.name : k}${d.file ? ` (${d.file})` : ""}`, x: d.lo.map((lo, i) => Math.sqrt(lo * d.hi[i]) * 1e9), y: d.y.slice() }); });
+    $("cmpcard").hidden = sets.length < 2;
+    if (sets.length < 2) return;
+    const keys = sets.map((d) => d.key), pair = defaultPair(sets);
+    const k1 = keys.includes(cmpPref.a) ? cmpPref.a : pair[0], k2 = keys.includes(cmpPref.b) ? cmpPref.b : pair[1];
+    const opts = (sel) => sets.map((d) => `<option value="${esc(d.key)}" ${d.key === sel ? "selected" : ""}>${esc(d.label)}</option>`).join("");
+    s1.innerHTML = opts(k1); s2.innerHTML = opts(k2);
+    const d1 = sets.find((d) => d.key === k1), d2 = sets.find((d) => d.key === k2);
+    const c = compareSets(d1, d2);
+    state.cmpLast = c.rows ? { d1, d2, c } : null;
+    $("cmpCharts").hidden = !c.rows; $("cmpStats").hidden = !c.rows; $("cmpCsv").disabled = !c.rows;
+    if (!c.rows) { $("cmpMsg").textContent = c.msg; return; }
+    $("cmpMsg").textContent = `${c.rows.length} shared sizes, ${fmtNm(c.lo)}–${fmtNm(c.hi)}, at the diameters of ${c.base === 1 ? d1.label : d2.label}.`;
+    const fmtR = (v) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toPrecision(2));
+    // ratio against diameter
+    const R = c.rows.map((r) => r.ratio), rlo = Math.min(0.5, ...R) / 1.2, rhi = Math.max(2, ...R) * 1.2;
+    const rt = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100].filter((t) => t >= rlo && t <= rhi);
+    const dx = c.rows.map((r) => r.d);
+    drawChart($("cmpRatio"), { label: "Ratio of instrument 2 to instrument 1 against diameter",
+      x: { domain: [c.lo / 1.15, c.hi * 1.15], log: true, ticks: logTicks(c.lo / 1.15, c.hi * 1.15), title: "Diameter (nm)", fmt: fmtNm },
+      y: { domain: [rlo, rhi], log: true, ticks: rt.length >= 2 ? rt : [rlo, 1, rhi], title: "Instrument 2 ÷ instrument 1", fmtv: fmtR },
+      series: [
+        { name: "1:1", x: [c.lo / 1.15, c.hi * 1.15], y: [1, 1], color: "var(--ink-3)", width: 1, dash: true, tip: false },
+        { name: "Ratio", x: dx, y: R, color: "var(--s-b)", width: 1.5, markers: dx.length <= 120, at: (v) => interpLog(dx, R, v) },
+      ] });
+    // scatter, log–log, with 1:1 and ×2 lines
+    const all = c.rows.flatMap((r) => [r.y1, r.y2]), vmin = Math.min(...all) / 1.5, vmax = Math.max(...all) * 1.5;
+    const dec = []; for (let e = Math.ceil(Math.log10(vmin)); e <= Math.floor(Math.log10(vmax)); e++) dec.push(Math.pow(10, e));
+    const ord = c.rows.slice().sort((a, b) => a.y1 - b.y1), sx = ord.map((r) => r.y1), sy = ord.map((r) => r.y2);
+    legend($("cmpLg"), [{ name: "One point per diameter", color: "var(--s-b)" }, { name: "1:1", color: "var(--ink-3)", cls: "dash" }, { name: "×2 and ÷2", color: "var(--rule)", cls: "dash" }]);
+    drawChart($("cmpScatter"), { label: "Instrument 2 against instrument 1, dN/dlogDp",
+      x: { domain: [vmin, vmax], log: true, ticks: dec.length >= 2 ? dec : logTicks(vmin, vmax), title: `1: ${d1.label} (cm⁻³)`, fmt: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) },
+      y: { domain: [vmin, vmax], log: true, ticks: dec.length >= 2 ? dec : logTicks(vmin, vmax), title: `2: ${d2.label} (cm⁻³)`, fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) },
+      series: [
+        { name: "1:1", x: [vmin, vmax], y: [vmin, vmax], color: "var(--ink-3)", width: 1, dash: true, tip: false },
+        { name: "×2", x: [vmin, vmax / 2], y: [vmin * 2, vmax], color: "var(--rule)", width: 1, dash: true, tip: false },
+        { name: "÷2", x: [vmin * 2, vmax], y: [vmin, vmax / 2], color: "var(--rule)", width: 1, dash: true, tip: false },
+        { name: "Instrument 2", x: sx, y: sy, color: "var(--s-b)", noLine: true, markers: true, at: (v) => { let k = 0; sx.forEach((x, i) => { if (Math.abs(Math.log(x / v)) < Math.abs(Math.log(sx[k] / v))) k = i; }); return sy[k]; } },
+      ] });
+    const row = (label, v, sub) => `<tr><td>${label}</td><td class="num">${v}</td><td>${sub || ""}</td></tr>`;
+    const pct = (a, b) => (b > 0 ? fmtR(a / b) : "—");
+    $("cmpStats").innerHTML = `<thead><tr><th>Over the shared sizes</th><th class="num">Value</th><th></th></tr></thead><tbody>`
+      + row("Geometric mean ratio, 2 ÷ 1", fmtR(c.gmr), `spread ×÷${c.gsd.toFixed(2)} (geometric SD)`)
+      + row("Median ratio", fmtR(c.median), "")
+      + row("Sizes within 0.8–1.25", `${Math.round(c.within * 100)}%`, `${c.rows.length} sizes`)
+      + row("Log–log slope, 2 against 1", isFinite(c.slope) ? c.slope.toFixed(2) : "—", isFinite(c.r2) ? `R² ${c.r2.toFixed(3)}` : "")
+      + row("Number ratio", pct(c.N2, c.N1), `${fmtCm(c.N1)} vs ${fmtCm(c.N2)} cm⁻³`)
+      + row("Surface ratio", pct(c.S2, c.S1), "")
+      + row("Volume ratio", pct(c.V2, c.V1), "") + `</tbody>`;
+  }
+  // log-axis ticks: 1-3 per decade, or 1-2-5 when the range is under about a decade and a half
+  function logTicks(a, b) {
+    const span = Math.log10(b / a), steps = span < 1.5 ? [1, 2, 5] : [1, 3], out = [];
+    for (let e = Math.floor(Math.log10(a)); e <= Math.ceil(Math.log10(b)); e++) steps.forEach((m) => { const v = m * Math.pow(10, e); if (v >= a && v <= b) out.push(v); });
+    return out.length >= 2 ? out : [a, b];
+  }
+  const fmtNm = (v) => (v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + " µm" : v.toFixed(v < 10 ? 1 : 0) + " nm");
+  const fmtCm = (v) => (v >= 100 ? Math.round(v).toLocaleString() : v.toPrecision(3));
+  $("cmp1").addEventListener("change", () => { cmpPref.a = $("cmp1").value; cmpPref.b = cmpPref.b || $("cmp2").value; renderCompare(); });
+  $("cmp2").addEventListener("change", () => { cmpPref.b = $("cmp2").value; cmpPref.a = cmpPref.a || $("cmp1").value; renderCompare(); });
+  $("cmpSwap").addEventListener("click", () => { const a = $("cmp1").value, b = $("cmp2").value; cmpPref.a = b; cmpPref.b = a; renderCompare(); });
+  $("cmpCsv").addEventListener("click", () => {
+    const L = state.cmpLast; if (!L) return;
+    const q = (t) => `"${String(t).replace(/"/g, '""')}"`;
+    const lines = [`# STREAM comparison: 1 = ${L.d1.label}; 2 = ${L.d2.label}`, ["diameter_nm", q("1: " + L.d1.label + " dN/dlogDp (cm-3)"), q("2: " + L.d2.label + " dN/dlogDp (cm-3)"), "ratio_2_over_1"].join(",")]
+      .concat(L.c.rows.map((r) => [r.d.toPrecision(5), r.y1.toPrecision(5), r.y2.toPrecision(5), r.ratio.toPrecision(5)].join(",")));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" })); a.download = "stream-comparison.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
   function render(r, job) {
     const dnm = r.d.map((v) => v * 1e9);
     const truthLog = r.nTrue.map((v) => v * LN10);
@@ -1000,6 +1126,14 @@ window.STREAM_SITE = {
       bands: smpsOff ? [] : [[3, lo], [hi, Math.min(hi * 1.0001, xmax)]].filter((b) => b[1] > b[0]),
       series,
     });
+    // every distribution on this chart (and measured ones loaded in Find the aerosol) can be compared
+    const sets = [{ key: "truth", label: meas ? "Setup aerosol, dry" : "Input aerosol (Truth), dry", x: dnm, y: truthLog }];
+    if (!smpsOff) sets.push({ key: "smpsA", label: `${meas ? "Measured scan" : "SMPS"}, inversion A`, x: A.x, y: A.y }, { key: "smpsB", label: `${meas ? "Measured scan" : "SMPS"}, inversion B`, x: B.x, y: B.y });
+    if (aps) sets.push({ key: "apsA", label: "APS, inversion A", x: aps.A.x, y: aps.A.y }, { key: "apsB", label: "APS, inversion B", x: aps.B.x, y: aps.B.y });
+    opsR.forEach((o, i) => sets.push({ key: `ops${i}A`, label: `${o.name}, inversion A`, x: o.A.x, y: o.A.y }, { key: `ops${i}B`, label: `${o.name}, inversion B`, x: o.B.x, y: o.B.y }));
+    if (ref) sets.push({ key: "ref", label: `Reference: ${ref.name}`, x: ref.x, y: ref.y });
+    state.cmpBase = sets.filter((d) => d.x.length >= 2);
+    renderCompare();
     const mc = r.mean.map((v, i) => Math.max(v - r.single[i], 0));
     const okI = r.counts.map((c, i) => (Number.isFinite(c) ? i : -1)).filter((i) => i >= 0);
     const tOk = okI.map((i) => r.tBins[i]), cOk = okI.map((i) => r.counts[i]);
@@ -1315,9 +1449,10 @@ window.STREAM_SITE = {
     const ins = fitInstruments().find((i) => kind === "smps" ? i.kind === "smps" : kind === "aps" ? i.kind === "aps" : i.kind === "ops" && i.key.endsWith(":" + label));
     if (!ins) return null;
     if (bins) fit.data[ins.key] = bins; else delete fit.data[ins.key];
-    renderFitRows();
+    renderFitRowsAndCompare();
     return ins.name;
   }
+  function renderFitRowsAndCompare() { renderFitRows(); try { renderCompare(); } catch (e) {} }
   function renderFitRows() {
     const I = fitInstruments();
     $("fitRows").innerHTML = I.length ? I.map((ins, k) => {
@@ -1333,9 +1468,9 @@ window.STREAM_SITE = {
       const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
       try { const b = readBins(await f.text()); if (b.lo.length < 3) throw new Error("Couldn't find at least three bins."); b.file = f.name; fit.data[inp.dataset.k] = b; $("fitStatus").textContent = ""; }
       catch (err) { $("fitStatus").textContent = `${f.name}: ${err.message}`; }
-      renderFitRows();
+      renderFitRowsAndCompare();
     }));
-    $("fitRows").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { delete fit.data[b.dataset.rm]; renderFitRows(); }));
+    $("fitRows").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { delete fit.data[b.dataset.rm]; renderFitRowsAndCompare(); }));
     $("fitRows").querySelectorAll("[data-comm]").forEach((b) => b.addEventListener("change", () => { if (fit.data[b.dataset.comm]) fit.data[b.dataset.comm].comm = b.checked; }));
     PROPS.forEach(([k]) => { const el = $("fp-" + k); if (el && !el.disabled) el.addEventListener("change", () => { fit["sel_" + k] = el.checked; }); });
   }
@@ -1378,7 +1513,7 @@ window.STREAM_SITE = {
       let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       meas.forEach((m, k) => { fit.data[m.key] = { lo: m.lo, hi: m.hi, y: r.instruments[k].pred.map((v) => v * (1 + 0.08 * (2 * rnd() - 1))), simulated: true, file: "simulated" }; });
       $("fitStatus").textContent = "Filled with what this setup would report, with 8% scatter. Change the Setup aerosol and run the fit to see whether it finds the original again.";
-      renderFitRows();
+      renderFitRowsAndCompare();
     });
   });
   $("fitRun").addEventListener("click", () => {
