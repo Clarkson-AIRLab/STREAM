@@ -2229,7 +2229,8 @@ window.STREAM_SITE = {
     }
     if (r.ops && r.ops.length) {
       // number within each instrument's reported range, from bin totals (y · ln(hi/lo))
-      const binN = (o, a, b) => { let s = 0; for (let i = 0; i < o.d.length; i++) { const lo = Math.max(o.lo[i], a), hi = Math.min(o.hi[i], b); if (hi > lo) s += o.y[i] * Math.log(hi / lo); } return s; };
+      // whole reported bins inside [a, b]: their number, and the true number over exactly those bins
+      const binN = (o, a, b) => { let s = 0, lo = Infinity, hi = 0; for (let i = 0; i < o.d.length; i++) if (o.lo[i] >= a && o.hi[i] <= b) { s += o.y[i] * Math.log(o.hi[i] / o.lo[i]); lo = Math.min(lo, o.lo[i]); hi = Math.max(hi, o.hi[i]); } return { n: s, lo, hi }; };
       const truthN = (a, b) => { let s = 0; const n = 400; for (let k = 0; k < n; k++) { const dd = a * Math.pow(b / a, (k + 0.5) / n); s += truthAt(dd) * Math.log(b / a) / n; } return s; };
       html += `<thead><tr><th>Optical spectrometers</th><th class="num">N, cm⁻³</th><th class="num">Over</th><th></th><th></th></tr></thead><tbody>`;
       r.ops.forEach((o) => {
@@ -2238,8 +2239,7 @@ window.STREAM_SITE = {
         const fmtD = (v) => (v >= 1e-6 ? +(v * 1e6).toFixed(1) + " µm" : Math.round(v * 1e9) + " nm"), rng = `${fmtD(a)}–${fmtD(b)}`;
         const cnt = Math.round(o.counts.reduce((x, y) => x + y, 0));
         html += `<tr><td><span class="sw2" style="background:var(--s-truth)"></span>${esc(o.name)} · truth, dry · ${cnt.toLocaleString()} counts</td>${cell(N0)}<td class="num">${rng}</td><td></td><td></td></tr>
-          <tr><td><span class="sw2" style="background:var(--s-a)"></span>${esc(o.name)}, inversion A</td>${cell(binN(o.A, a, b), N0)}<td></td><td></td><td></td></tr>
-          <tr><td><span class="sw2" style="background:var(--s-b)"></span>${esc(o.name)}, inversion B</td>${cell(binN(o.B, a, b), N0)}<td></td><td></td><td></td></tr>`;
+          ${[["A", "var(--s-a)"], ["B", "var(--s-b)"]].map(([k, col]) => { const v = binN(o[k], a, b); return `<tr><td><span class="sw2" style="background:${col}"></span>${esc(o.name)}, inversion ${k}</td>${v.hi > v.lo ? cell(v.n * N0 / truthN(v.lo, v.hi), N0) : cell(NaN)}<td></td><td></td><td></td></tr>`; }).join("")}`;
       });
       html += `</tbody>`;
     }

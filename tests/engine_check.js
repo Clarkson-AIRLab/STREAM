@@ -49,11 +49,13 @@ for (const e of C.ops) {
   const o = Object.assign(C.opsJob(C.opsParams(e), e.model), { rh: 0 });
   const modes3 = [[3000, 40e-9, 1.6], [1500, 150e-9, 1.5], [5, 1.5e-6, 1.8]];
   const rr = S.run({ params: { rh_src: 0, rh_inst: 0, n_re: 1.45 }, modes: modes3, truth: S.CURRENT, cfgA: S.LEGACY, cfgB: S.CURRENT, noise: false, ops: [o] }).ops[0];
-  const lo = e.id === "noaa-cmass" ? 1e-6 : 250e-9, hi = e.id === "noaa-cmass" ? 5e-6 : 700e-9;
-  let tN = 0; for (let k = 0; k < 2000; k++) { const dd = lo * Math.pow(hi / lo, (k + 0.5) / 2000); for (const [N, gm, sg] of modes3) { const ls = Math.log(sg); tN += N / (Math.sqrt(2 * Math.PI) * ls) * Math.exp(-Math.pow(Math.log(dd / gm), 2) / (2 * ls * ls)) * Math.log(hi / lo) / 2000; } }
-  const bn = (v) => { let s3 = 0; for (let i = 0; i < v.d.length; i++) { const a = Math.max(v.lo[i], lo), b = Math.min(v.hi[i], hi); if (b > a) s3 += v.y[i] * Math.log(b / a); } return s3; };
-  const eB = bn(rr.B) / tN - 1, eA = bn(rr.A) / tN - 1;
-  console.log(`${e.model}, n = 1.45: number in ${lo * 1e9}–${hi * 1e9} nm off by ${(eB * 100).toFixed(1)}% with the aerosol's index, ${(eA * 100).toFixed(0)}% with calibration sizes`);
+  // inside the range every inversion covers (edge channels move with the assumed index), at most 5 µm
+  const lo = Math.max(e.dmin_nm * 1.5, 250) * 1e-9, hi = Math.min(e.dmax_nm / 1.5, 5000, Math.max(700, e.dmin_nm * 4)) * 1e-9;
+  const truthN = (a, b) => { let t = 0; for (let k = 0; k < 2000; k++) { const dd = a * Math.pow(b / a, (k + 0.5) / 2000); for (const [N, gm, sg] of modes3) { const ls = Math.log(sg); t += N / (Math.sqrt(2 * Math.PI) * ls) * Math.exp(-Math.pow(Math.log(dd / gm), 2) / (2 * ls * ls)) * Math.log(b / a) / 2000; } } return t; };
+  // whole reported bins inside the range, against the true number over exactly those bins
+  const err = (v) => { let s3 = 0, a = Infinity, b = 0; for (let i = 0; i < v.d.length; i++) if (v.lo[i] >= lo && v.hi[i] <= hi) { s3 += v.y[i] * Math.log(v.hi[i] / v.lo[i]); a = Math.min(a, v.lo[i]); b = Math.max(b, v.hi[i]); } return s3 / truthN(a, b) - 1; };
+  const eB = err(rr.B), eA = err(rr.A);
+  console.log(`${e.model}, n = 1.45: number in ${Math.round(lo * 1e9)}–${Math.round(hi * 1e9)} nm off by ${(eB * 100).toFixed(1)}% with the aerosol's index, ${(eA * 100).toFixed(0)}% with calibration sizes`);
   if (Math.abs(eB) > 0.05) { console.error("FAIL: optical inversion with the true index"); process.exit(1); }
 }
 console.log("OK");
