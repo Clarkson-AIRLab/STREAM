@@ -10,36 +10,43 @@
   const USER_KEY = "stream.userModels.v1";
   function userModels() { try { return JSON.parse(localStorage.getItem(USER_KEY) || "[]"); } catch (e) { return []; } }
   function saveUserModels(list) { try { localStorage.setItem(USER_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
-  const MODEL_TYPES = ["cpc", "ops"];
-  const VALUE_KEYS = { cpc: ["d50_nm", "d0_nm", "tau_s"], ops: ["wl_nm", "angles", "cal_n", "dmin_nm", "dmax_nm", "channels", "sig", "flow_lpm", "sample_s"] };
+  const MODEL_TYPES = ["cpc", "ops", "source"];
+  const VALUE_KEYS = { cpc: ["d50_nm", "d0_nm", "tau_s"], ops: ["wl_nm", "angles", "cal_n", "dmin_nm", "dmax_nm", "channels", "sig", "flow_lpm", "sample_s"],
+    source: ["flow_lpm", "rh_pct", "m1N", "m1G", "m1S", "m2N", "m2G", "m2S", "m3N", "m3G", "m3S", "rho", "n_re", "n_im", "chi", "kappa"] };
   function modelsFor(type) { return ((CAT && CAT[type]) || []).concat(userModels().filter((m) => m.type === type)); }
   function findModel(type, id) { return id ? modelsFor(type).find((m) => m.id === id) || null : null; }
   function cpcValues(m) { return CAT ? CAT.cpcParams(m) : { d50_nm: m.d50_nm, d0_nm: m.d0_nm != null ? m.d0_nm : 0.45 * m.d50_nm, tau_s: m.tau_s || 0.6, d0from: "", taufrom: "" }; }
   function modelValues(type, m) {
     if (type === "cpc") { const v = cpcValues(m); return { d50_nm: v.d50_nm, d0_nm: v.d0_nm, tau_s: v.tau_s }; }
+    if (type === "source" && m.modes && CAT && CAT.sourceParams) return CAT.sourceParams(m);
     const o = {}; VALUE_KEYS[type].forEach((k) => { if (m[k] != null) o[k] = m[k]; }); return o;
   }
   function modelOptions(type, sel) {
     const groups = new Map();
-    modelsFor(type).forEach((m) => { const g = m.user ? "My models" : m.maker + (m.status === "discontinued" ? " (discontinued)" : ""); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); });
-    const tag = (m) => (m.user ? "" : type === "cpc" ? " · " + m.d50_nm + " nm" : ` · ${m.dmin_nm}–${m.dmax_nm >= 1000 ? m.dmax_nm / 1000 + " µm" : m.dmax_nm + " nm"}`);
-    return `<option value="">Custom values</option>` + [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.model + tag(m))}</option>`).join("")}</optgroup>`).join("");
+    modelsFor(type).forEach((m) => { const g = m.user ? (type === "source" ? "My sources" : "My models") : type === "source" ? m.group || "Other" : m.maker + (m.status === "discontinued" ? " (discontinued)" : ""); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); });
+    const tag = (m) => (m.user || type === "source" ? "" : type === "cpc" ? " · " + m.d50_nm + " nm" : ` · ${m.dmin_nm}–${m.dmax_nm >= 1000 ? m.dmax_nm / 1000 + " µm" : m.dmax_nm + " nm"}`);
+    const label = (m) => type === "source" && m.maker ? `${m.maker} ${m.model}` : m.model;
+    return `<option value="">${type === "source" ? "Custom source" : "Custom values"}</option>` + [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(label(m) + tag(m))}</option>`).join("")}</optgroup>`).join("");
   }
-  const FIELD_NAMES = { d50_nm: "d50", flow_lpm: "flow", tau_s: "mixing time", d0_nm: "d0", cal_n: "calibration index", sig: "pulse-height spread", wl_nm: "light source", angles: "collection angles", channels: "channels" };
+  const FIELD_NAMES = { modes: "output size distribution", rh_pct: "humidity", chi: "shape factor", d50_nm: "d50", flow_lpm: "flow", tau_s: "mixing time", d0_nm: "d0", cal_n: "calibration index", sig: "pulse-height spread", wl_nm: "light source", angles: "collection angles", channels: "channels" };
   function modelInfo(n) {
     const m = findModel(n.type, n.params.model);
-    if (!m) return `<p class="delta">Pick a model to fill in its values, or enter your own.</p><div class="runbar"><button type="button" class="small" id="dgi-savemodel">Save as my model</button></div>`;
+    const upBtn = `<label class="small filebtn">Upload a ${n.type === "source" ? "source" : "model"} file<input type="file" id="dgi-upmodel" accept=".txt,.json,text/plain,application/json"></label>`;
+    if (!m) return `<p class="delta">${n.type === "source" ? "Pick a generator to fill in its output and particle properties, or enter your own. Blank fields keep the Setup values." : "Pick a model to fill in its values, or enter your own."}</p><div class="runbar"><button type="button" class="small" id="dgi-savemodel">Save as my ${n.type === "source" ? "source" : "model"}</button>${upBtn}</div><p class="formmsg" id="dgi-modelmsg"></p>`;
     const fmtN = (x) => x >= 1e4 ? x.toExponential(0).replace("e+", "e") : x;
     let bits, derived = "";
     if (n.type === "cpc") {
       const v = cpcValues(m);
       bits = [m.fluid, m.flow_lpm ? `${m.flow_lpm} L/min through the optics` : null, m.max_conc ? `single count to ${fmtN(m.max_conc)} cm⁻³` : null].filter(Boolean).join(" · ");
       derived = `<br>d0 ${v.d0_nm} nm (${esc(v.d0from)}); τ ${v.tau_s} s (${esc(v.taufrom)}).`;
+    } else if (n.type === "source") {
+      const v = modelValues("source", m), modes = [1, 2, 3].filter((i) => +v[`m${i}N`] > 0).map((i) => `${(+v[`m${i}N`]).toPrecision(2).replace(/\.0+$/, "")} cm⁻³ at ${v[`m${i}G`]} nm, σg ${v[`m${i}S`]}`);
+      bits = [modes.length ? "Output: " + modes.join("; ") : null, v.rho ? `${v.rho} kg/m³, n ${v.n_re}${v.n_im ? " + " + v.n_im + "i" : ""}, κ ${v.kappa}${v.chi > 1 ? ", χ " + v.chi : ""}` : null, v.flow_lpm ? `${v.flow_lpm} L/min` : null].filter(Boolean).join(" · ");
     } else bits = [m.wl_nm === "white" ? "white light" : m.wl_nm ? `${m.wl_nm} nm light` : null, m.angles ? `collects ${m.angles}°` : null, m.flow_lpm ? `${m.flow_lpm} L/min` : null].filter(Boolean).join(" · ");
     const est = (m.assumed || []).length ? `<br><b>Estimated, not from the maker:</b> ${m.assumed.map((a) => FIELD_NAMES[a] || a).join(", ")}.` : "";
     return `<p class="delta">${esc(bits)}${derived}${m.notes ? "<br>" + esc(m.notes) : ""}${est}
       ${(m.sources || []).map((s) => s.u ? `<br><a href="${esc(s.u)}" target="_blank" rel="noopener">${esc(s.t)}</a>` : `<br>${esc(s.t)}`).join("")}</p>
-      <div class="runbar"><button type="button" class="small" id="dgi-dlmodel">Download catalog entry</button>${m.user ? `<button type="button" class="small" id="dgi-rmmodel">Delete my model</button>` : ""}</div>`;
+      <div class="runbar"><button type="button" class="small" id="dgi-dlmodel">Download catalog entry</button>${m.user ? `<button type="button" class="small" id="dgi-rmmodel">Delete my ${n.type === "source" ? "source" : "model"}</button>` : ""}${upBtn}</div><p class="formmsg" id="dgi-modelmsg"></p>`;
   }
   // Match free text such as "TSI 3776" or "UHSAS" to a catalog entry (longest model name wins).
   function matchModel(type, text) {
@@ -54,7 +61,11 @@
   // sim: "yes" = modeled; "pass" = on the path, transmitted unchanged for now; "no" = not simulated yet
   const P = (key, label, unit, def, kind) => ({ key, label, unit, def, kind: kind || "num" });
   const TYPES = {
-    source: { label: "Aerosol source", sim: "yes", params: [P("rh_pct", "Relative humidity", "%", 30)] },
+    source: { label: "Aerosol source", sim: "yes", params: [Object.assign(P("model", "Type", "", "", "model"), { mtype: "source" }), P("rh_pct", "Relative humidity", "%", 30), P("flow_lpm", "Output flow", "L/min", null),
+      P("m1N", "Mode 1 number", "cm⁻³", null), P("m1G", "Mode 1 GMD", "nm", null), P("m1S", "Mode 1 σg", "", null),
+      P("m2N", "Mode 2 number", "cm⁻³", null), P("m2G", "Mode 2 GMD", "nm", null), P("m2S", "Mode 2 σg", "", null),
+      P("m3N", "Mode 3 number", "cm⁻³", null), P("m3G", "Mode 3 GMD", "nm", null), P("m3S", "Mode 3 σg", "", null),
+      P("rho", "Density", "kg/m³", null), P("n_re", "Refractive index", "", null), P("n_im", "Absorption (imag.)", "", null), P("chi", "Shape factor χ", "", null), P("kappa", "Hygroscopicity κ", "", null)] },
     impactor: { label: "Impactor", sim: "yes", params: [P("nozzle_mm", "Nozzle ⌀", "mm", 0.508), P("d50_nm", "Rated d50 (aero.)", "nm", 700), P("steepness", "Steepness", "", 8)] },
     cyclone: { label: "Cyclone", sim: "yes", params: [P("d50_nm", "d50", "nm", 1000), P("steepness", "Steepness", "", 4)] },
     neutralizer: { label: "Neutralizer", sim: "yes", params: [P("charges", "Charges tracked", "", 6), P("kind", "Source", "", "Radioactive", "text")] },
@@ -73,12 +84,28 @@
       P("flow_lpm", "Sample flow", "L/min", 0.1), P("sample_s", "Sample time", "s", 10), P("merge", "Merge every n channels", "", 1), P("response", "Response", "", "catalog", "response")] },
     aps: { label: "APS", sim: "yes", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("sample_s", "Sample time", "s", 20), P("d50_lo_um", "Lower d50", "µm", 0.6), P("cut_um", "Inlet cut", "µm", 15), P("res", "Resolution σg", "", 1.05)] },
     electrometer: { label: "Electrometer", sim: "no", params: [] },
+    aac: { label: "AAC (aerodynamic classifier)", sim: "no", params: [P("d_set_nm", "Set aerodynamic size", "nm", 500), P("sheath_lpm", "Sheath", "L/min", 3), P("aerosol_lpm", "Aerosol", "L/min", 0.3)] },
+    cpma: { label: "CPMA (mass classifier)", sim: "no", params: [P("m_set_fg", "Set mass", "fg", 1), P("res", "Resolution Rm", "", 3), P("flow_lpm", "Flow", "L/min", 0.3)] },
+    apm: { label: "APM (aerosol particle mass analyzer)", sim: "no", params: [P("m_set_fg", "Set mass", "fg", 1), P("flow_lpm", "Flow", "L/min", 0.3)] },
+    sensor: { label: "Low-cost PM sensor", sim: "no", params: [P("model", "Make and model", "", "", "text"), P("flow_lpm", "Flow", "L/min", 0.1)] },
     filter: { label: "Filter", sim: "no", params: [] },
     pump: { label: "Pump", sim: "no", params: [] },
     mfc: { label: "Flow controller", sim: "no", params: [] },
     other: { label: "Other", sim: "no", params: [] },
   };
   const defaults = (type) => Object.fromEntries((TYPES[type] || TYPES.other).params.map((p) => [p.key, p.def]));
+  // General kinds of block. "Add" offers these; a block's Type list offers only the types of its own kind.
+  const CATS = [
+    { key: "source", label: "Aerosol source", types: ["source"] },
+    { key: "cond", label: "Aerosol conditioner (neutralizer, dryer, diluter…)", types: ["neutralizer", "dryer", "diluter", "humidifier", "mixing_chamber"] },
+    { key: "imp", label: "Impactor or inlet", types: ["impactor", "cyclone"] },
+    { key: "cls", label: "Aerosol classifier (DMA, AAC, CPMA…)", types: ["dma", "aac", "cpma", "apm"] },
+    { key: "tube", label: "Tubing", types: [] },
+    { key: "sensor", label: "Sensor", types: ["sensor"] },
+    { key: "inst", label: "Instrument (CPC, APS, optical…)", types: ["cpc", "aps", "ops", "opc", "electrometer", "filter"] },
+    { key: "acc", label: "Accessory (splitter, valve, pump…)", types: ["splitter", "valve", "pump", "mfc", "other"] },
+  ];
+  const catOf = (type) => CATS.find((c) => c.types.includes(type)) || CATS[CATS.length - 1];
 
   // ------------------------------------------------------------ templates
   let uid = 0; const nid = () => "n" + (++uid) + Math.random().toString(36).slice(2, 5);
@@ -185,7 +212,7 @@
     if (off.length) notes.push(`Shown but not simulated yet: ${off.map((n) => n.label).join(", ")}.`);
     if (g.nodes.filter((n) => n.type === "aps").length > 1 || g.nodes.filter((n) => n.type === "dma").length > 1) notes.push("Only the first DMA–CPC train and the first APS are simulated.");
     if (sm.assumed || assumedPost || (ap && ap.assumed) || opsB.some((o) => o.assumed)) notes.push("Some tubes have no inner diameter; 4.6 mm was assumed.");
-    return { ok: true, path, apsPath, opsPaths, edgeQ, notes, values: {
+    return { ok: true, sourceId: path.nodes[0].id, path, apsPath, opsPaths, edgeQ, notes, values: {
       lineL: +Leq.toFixed(3), lineD: +(Lsum ? Dw / Lsum : 4.6).toFixed(2), lineB: bends, dil: sm.dil, rhSrc: +path.nodes[0].params.rh_pct || 0,
       dryer: dryer ? dryer.params : null, impactor: imp ? { d50: +imp.params.d50_nm, s: +imp.params.steepness, nz: +imp.params.nozzle_mm || null } : null,
       kmax: neu ? +neu.params.charges : null, dma: dma.params, cpc: cpc.params, tpl: vol ? +vol.toFixed(2) : null,
@@ -295,12 +322,12 @@
       return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="catalog" ${v !== "community" ? "selected" : ""}>Catalog</option>${cr ? `<option value="community" ${v === "community" ? "selected" : ""}>Community-corrected (${cr.datasets} datasets, ${cr.contributors} groups)</option>` : `<option value="catalog" disabled>Community-corrected: none yet for this model</option>`}</select></div>`;
     }
     if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(p.mtype || "cpc", v)}</select></div>`;
-    return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"></div>`;
+    return `<div class="fld"><label for="${idp}">${p.label}${p.unit ? ` <small>${p.unit}</small>` : ""}</label><input type="number" step="any" id="${idp}" data-p="${p.key}" value="${v == null ? "" : esc(v)}"${p.def == null ? ` placeholder="Setup value"` : ""}></div>`;
   }
   function wireModelButtons(n) {
     const save = $("dgi-savemodel"), dl = $("dgi-dlmodel"), rm = $("dgi-rmmodel");
     if (save) save.addEventListener("click", () => {
-      const name = (window.prompt("Name for this model (for example, maker and model):", n.label) || "").trim(); if (!name) return;
+      const name = (window.prompt(n.type === "source" ? "Name for this source (for example, generator and material):" : "Name for this model (for example, maker and model):", n.label) || "").trim(); if (!name) return;
       const src = (window.prompt("Where do these values come from? Calibration certificate, paper or URL (optional):", "") || "").trim();
       const vals = {}; VALUE_KEYS[n.type].forEach((k) => { const v = n.params[k]; vals[k] = typeof v === "string" && v.trim() !== "" && isFinite(+v) && k !== "angles" && k !== "wl_nm" ? +v : v; });
       const m = Object.assign({ id: "my-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now().toString(36).slice(-4), type: n.type, user: true, maker: "", model: name, status: "current" },
@@ -311,10 +338,32 @@
     });
     if (dl) dl.addEventListener("click", () => {
       const m = findModel(n.type, n.params.model); if (!m) return;
-      const text = `// Add to the ${n.type === "cpc" ? "CPC" : "OPS"} list in src/instruments.js (fill in maker and sources), then open a pull request.\n` + entryText(m) + "\n";
+      const text = `// STREAM ${n.type} entry. To share it, add it to the ${n.type === "cpc" ? "CPC" : n.type === "ops" ? "OPS" : "SOURCES"} list in src/instruments.js (fill in maker and sources) and open a pull request.\n// Anyone can also load this file with "Upload a ${n.type === "source" ? "source" : "model"} file" in the diagram.\n` + entryText(Object.assign({ type: n.type }, m)) + "\n";
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = `stream-${n.type}-${m.id}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
     if (rm) rm.addEventListener("click", () => { saveUserModels(userModels().filter((x) => x.id !== n.params.model)); n.params.model = ""; changed(true); });
+    const up = $("dgi-upmodel");
+    if (up) up.addEventListener("change", async (ev) => {
+      const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+      const say = (t, bad) => { const el = $("dgi-modelmsg"); if (el) { el.textContent = t; el.className = "formmsg " + (bad ? "err" : "ok"); } };
+      try {
+        if (f.size > 200000) throw new Error("That file is too large for a catalog entry.");
+        const raw = (await f.text()).split(/\r?\n/).filter((l) => !/^\s*\/\//.test(l)).join("\n").trim().replace(/,\s*$/, "");
+        let e; try { e = JSON.parse(raw); } catch (err) { throw new Error("Couldn't read that file. Upload an entry downloaded from STREAM (Download catalog entry)."); }
+        if (!e || typeof e !== "object" || Array.isArray(e)) throw new Error("The file doesn't hold a single entry.");
+        if (e.type && e.type !== n.type) throw new Error(`That entry is for a ${e.type}, not this block.`);
+        const vals = n.type === "source" && Array.isArray(e.modes) && CAT ? CAT.sourceParams(e) : e;
+        const keys = VALUE_KEYS[n.type].filter((k) => vals[k] != null);
+        if (!keys.length) throw new Error("The entry has none of the values this block uses.");
+        const name = String(e.model || e.name || f.name.replace(/\.[^.]+$/, "")).slice(0, 80);
+        const m = { id: "my-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) + "-" + Date.now().toString(36).slice(-4), type: n.type, user: true, maker: String(e.maker || "").slice(0, 40), model: name, status: "current",
+          notes: String(e.notes || "Uploaded to the STREAM diagram editor.").slice(0, 400), sources: Array.isArray(e.sources) ? e.sources.slice(0, 5).filter((s) => s && typeof s.t === "string").map((s) => ({ t: s.t.slice(0, 200), u: /^https?:\/\//.test(s.u || "") ? s.u : "" })) : [], assumed: Array.isArray(e.assumed) ? e.assumed.filter((a) => typeof a === "string").slice(0, 20) : [] };
+        keys.forEach((k) => { const v = vals[k]; m[k] = typeof v === "number" || (typeof v === "string" && (k === "angles" || k === "wl_nm")) ? v : +v; });
+        const list = userModels(); list.push(m);
+        if (!saveUserModels(list)) throw new Error("This browser would not save it.");
+        n.params.model = m.id; Object.assign(n.params, modelValues(n.type, m)); changed(true);
+      } catch (err) { say(err.message, true); }
+    });
   }
   function inspect() {
     const box = $("dg-inspector"), g = st.graph;
@@ -325,18 +374,18 @@
       const others = g.nodes.filter((x) => x.id !== n.id);
       box.innerHTML = `<div class="sec-head"><h3>${esc(n.label)}</h3><span class="pill ${T.sim === "yes" ? "ok" : T.sim === "pass" ? "" : "warn"}">${T.sim === "yes" ? "Simulated" : T.sim === "pass" ? "Pass-through" : "Not simulated yet"}</span></div>
         <div class="fld"><label for="dgi-label">Label</label><input type="text" id="dgi-label" value="${esc(n.label)}"></div>
-        <div class="fld"><label for="dgi-type">Type</label><select id="dgi-type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${t.label}</option>`).join("")}</select></div>
+        ${n.type === "source" ? "" : `<div class="fld"><label for="dgi-type">Type <small>${esc(catOf(n.type).label.replace(/ \(.*$/, ""))}</small></label><select id="dgi-type">${catOf(n.type).types.map((k) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${TYPES[k].label}</option>`).join("")}</select></div>`}
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
         ${MODEL_TYPES.includes(n.type) ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
-      $("dgi-type").addEventListener("change", (e) => { n.type = e.target.value; n.params = Object.assign(defaults(n.type), n.params); changed(true); });
+      if ($("dgi-type")) $("dgi-type").addEventListener("change", (e) => { n.type = e.target.value; n.params = Object.assign(defaults(n.type), n.params); changed(true); });
       box.querySelectorAll("[data-p]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
         const p = T.params.find((x) => x.key === inp.dataset.p);
         n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : parseFloat(inp.value)) : inp.value;
         if (p.key === "column") n.params.loss_m = inp.value === "nano" ? 3.6 : 13;
-        if (p.key === "model") { const m = findModel(n.type, inp.value); if (m) { Object.assign(n.params, modelValues(n.type, m)); if (n.label === T.label || (n.type === "cpc" && /^CPC\b/.test(n.label))) n.label = n.type === "cpc" ? "CPC " + m.model : m.model; } }
+        if (p.key === "model") { const m = findModel(n.type, inp.value); if (m) { Object.assign(n.params, modelValues(n.type, m)); if (n.label === T.label || (n.type === "cpc" && /^CPC\b/.test(n.label)) || (n.type === "source" && n.params._autoLabel === n.label)) { n.label = n.type === "cpc" ? "CPC " + m.model : n.type === "source" ? m.model.split(",")[0].slice(0, 40) : m.model; if (n.type === "source") n.params._autoLabel = n.label; } } }
         else if (MODEL_TYPES.includes(n.type) && n.params.model && VALUE_KEYS[n.type].includes(p.key)) { n.params.model = ""; const sel = $("dgi-p-model"); if (sel) sel.value = ""; $("dgi-modelinfo").innerHTML = modelInfo(n); wireModelButtons(n); changed(false); return; }
         changed(p.key === "column" || p.key === "model");
       }));
@@ -366,9 +415,11 @@
     cols.forEach((list, d) => list.forEach((n, i) => { n.x = 20 + NW / 2 + d * dx; n.y = VH / 2 + (i - (list.length - 1) / 2) * 90; n.y = Math.min(Math.max(n.y, NH / 2 + 6), VH - NH / 2 - 6); }));
   }
   $("dg-layout").addEventListener("click", () => { tidy(st.graph); changed(false); });
-  $("dg-add").innerHTML = Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join("");
+  $("dg-add").innerHTML = CATS.map((c) => `<option value="${c.key}">${c.label}</option>`).join("");
   $("dg-addbtn").addEventListener("click", () => {
-    const type = $("dg-add").value, n = mk(type, null, 120 + (st.graph.nodes.length * 37) % 700, 60 + (st.graph.nodes.length * 53) % 300);
+    const cat = CATS.find((c) => c.key === $("dg-add").value);
+    if (!cat.types.length) { $("dg-applymsg").textContent = "Tubing is drawn by connecting two blocks: drag from the dot on a block's right edge to the next block, then select the connection to set its length, inner diameter, bends and flow."; $("dg-applymsg").className = "formmsg"; return; }
+    const type = cat.types[0], n = mk(type, null, 120 + (st.graph.nodes.length * 37) % 700, 60 + (st.graph.nodes.length * 53) % 300);
     st.graph.nodes.push(n); st.sel = { kind: "node", id: n.id }; changed(true);
   });
 
@@ -391,6 +442,13 @@
     $("apsOn").checked = !!v.aps; if (v.aps) { setv("apsQ", v.aps.flow_lpm); setv("apsT", v.aps.sample_s); setv("apsLo", v.aps.d50_lo_um); setv("apsCut", v.aps.cut_um); setv("apsRes", v.aps.res); }
     UI.state.diagram = v.branches; UI.showDiagramNote();
     if (aerosol) aerosol.slice(0, 3).forEach((m, i) => { setv(`m${i + 1}N`, m[0]); setv(`m${i + 1}G`, m[1] * 1e9); setv(`m${i + 1}S`, m[2]); });
+    // the source block's output and particle properties, where set, replace the Setup values
+    const srcN = pl.sourceId ? st.graph.nodes.find((x) => x.id === pl.sourceId) : st.graph.nodes.find((x) => x.type === "source");
+    if (srcN) {
+      const sp = srcN.params, has = (k) => sp[k] != null && sp[k] !== "" && isFinite(+sp[k]);
+      [1, 2, 3].forEach((i) => { if (has(`m${i}N`)) { setv(`m${i}N`, sp[`m${i}N`]); if (has(`m${i}G`)) setv(`m${i}G`, sp[`m${i}G`]); if (has(`m${i}S`)) setv(`m${i}S`, sp[`m${i}S`]); } });
+      [["rho", "rho"], ["n_re", "nre"], ["n_im", "nim"], ["chi", "chi"], ["kappa", "kappa"]].forEach(([k, id]) => { if (has(k) && $(id)) setv(id, sp[k]); });
+    }
     // the diagram says whether an impactor exists; Truth and any inversion that models impactors follow it
     ["truth", "A", "B"].forEach((c) => {
       const cur = UI.state.cfg[c].impactor;
@@ -407,6 +465,7 @@
 
   function setSource(t) { st.source = t; $("dg-src").textContent = t; }
   function loadGraph(g, source, aerosol, apply) {
+    if (aerosol) { const s0 = g.nodes.find((x) => x.type === "source"); if (s0 && !s0.params.model) aerosol.slice(0, 3).forEach((m, i) => { if (s0.params[`m${i + 1}N`] == null) { s0.params[`m${i + 1}N`] = m[0]; s0.params[`m${i + 1}G`] = +(m[1] * 1e9).toPrecision(4); s0.params[`m${i + 1}S`] = m[2]; } }); }
     st.graph = g; st.sel = null; setSource(source); render(); inspect(); scheduleProbe();
     markTemplate(st.templateKey);
     if (apply) applyGraph(aerosol);

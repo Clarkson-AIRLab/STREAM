@@ -257,8 +257,57 @@
     return { d50_nm: e.d50_nm, d0_nm: +d0.toFixed(2), tau_s: +tau.toFixed(3), d0from, taufrom };
   }
 
+  // Aerosol sources (generators). Output size distributions are typical values to start from, not maker
+  // specifications: every generator's output depends on the solution or powder, pressure and flow. Modes are
+  // [number concentration cm⁻³, geometric mean diameter nm (dry), geometric standard deviation].
+  const T = ["modes"];   // fields that are typical values, not from the maker
+  const SOURCES = [
+    { id: "tsi-3076-nacl", group: "Atomizers and nebulizers", maker: "TSI", model: "3076 Constant Output Atomizer, NaCl solution", status: "current", flow_lpm: 3, rh_pct: 90,
+      modes: [[1e6, 60, 1.9]], rho: 2165, n_re: 1.544, n_im: 0, chi: 1.08, kappa: 1.28, assumed: T.concat(["flow_lpm", "rh_pct"]),
+      notes: "Wet output: follow with a dryer. Dry size scales with the cube root of solution concentration." },
+    { id: "tsi-3076-as", group: "Atomizers and nebulizers", maker: "TSI", model: "3076 Constant Output Atomizer, ammonium sulfate", status: "current", flow_lpm: 3, rh_pct: 90,
+      modes: [[1e6, 60, 1.9]], rho: 1770, n_re: 1.53, n_im: 0, chi: 1.03, kappa: 0.61, assumed: T.concat(["flow_lpm", "rh_pct"]),
+      notes: "Wet output: follow with a dryer." },
+    { id: "collison-psl", group: "Atomizers and nebulizers", maker: "", model: "Collison nebulizer, PSL suspension", status: "current", flow_lpm: 4, rh_pct: 95,
+      modes: [[20, 500, 1.02], [2e4, 25, 1.6]], rho: 1050, n_re: 1.59, n_im: 0, chi: 1, kappa: 0, assumed: T.concat(["flow_lpm", "rh_pct"]),
+      notes: "First mode: the PSL spheres (set their certified size). Second mode: residue from surfactant and impurities in the suspension." },
+    { id: "tsi-3450-voag", group: "Atomizers and nebulizers", maker: "TSI", model: "3450 Vibrating Orifice Aerosol Generator, oleic acid", status: "current", rh_pct: 20,
+      modes: [[50, 5000, 1.03]], rho: 895, n_re: 1.46, n_im: 0, chi: 1, kappa: 0, assumed: T.concat(["rh_pct"]),
+      notes: "Monodisperse. Particle size is set by orifice, frequency, liquid feed rate and solution concentration." },
+    { id: "tsi-3433-atd", group: "Powders and dust", maker: "TSI", model: "3433 Small-Scale Powder Disperser, Arizona test dust", status: "current", rh_pct: 20,
+      modes: [[300, 1500, 1.9], [20, 6000, 1.6]], rho: 2650, n_re: 1.53, n_im: 0.003, chi: 1.5, kappa: 0.03, assumed: T.concat(["rh_pct", "chi"]),
+      notes: "Output depends strongly on the powder grade and feed rate." },
+    { id: "palas-rbg-atd", group: "Powders and dust", maker: "Palas", model: "RBG 1000 rotating brush generator, Arizona test dust", status: "current", rh_pct: 20,
+      modes: [[2000, 1500, 1.9], [100, 6000, 1.6]], rho: 2650, n_re: 1.53, n_im: 0.003, chi: 1.5, kappa: 0.03, assumed: T.concat(["rh_pct", "chi"]),
+      notes: "Output depends on piston feed rate, brush speed and powder." },
+    { id: "jing-minicast", group: "Combustion and nanoparticles", maker: "Jing", model: "miniCAST soot generator", status: "current", rh_pct: 10,
+      modes: [[1e7, 100, 1.75]], rho: 1800, n_re: 1.75, n_im: 0.6, chi: 2.0, kappa: 0, assumed: T.concat(["rh_pct", "chi"]),
+      notes: "Fractal soot: a shape factor well above 1 stands in for the open structure. Size and organic fraction follow the fuel-to-air ratio." },
+    { id: "palas-spark-carbon", group: "Combustion and nanoparticles", maker: "Palas", model: "Spark discharge generator, carbon", status: "current", rh_pct: 5,
+      modes: [[1e7, 20, 1.6]], rho: 1800, n_re: 1.75, n_im: 0.6, chi: 1.3, kappa: 0, assumed: T.concat(["rh_pct", "chi"]),
+      notes: "Agglomerates of few-nanometre primary particles; size grows with spark energy and frequency." },
+    { id: "tsi-3480-electrospray", group: "Combustion and nanoparticles", maker: "TSI", model: "3480 Electrospray Aerosol Generator, sucrose", status: "current", rh_pct: 10,
+      modes: [[1e5, 20, 1.2]], rho: 1580, n_re: 1.54, n_im: 0, chi: 1, kappa: 0.08, assumed: T.concat(["rh_pct"]),
+      notes: "Narrow distributions in the nanometre range; size set by solution concentration and capillary flow." },
+    { id: "furnace-nacl", group: "Combustion and nanoparticles", maker: "", model: "Evaporation–condensation tube furnace, NaCl", status: "current", rh_pct: 5,
+      modes: [[1e7, 40, 1.45]], rho: 2165, n_re: 1.544, n_im: 0, chi: 1.08, kappa: 1.28, assumed: T.concat(["rh_pct"]),
+      notes: "Size follows furnace temperature and carrier flow." },
+    { id: "ambient-air", group: "Environment", maker: "", model: "Ambient or laboratory air", status: "current", rh_pct: 50,
+      modes: [[3000, 40, 1.6], [1500, 150, 1.5], [10, 2000, 1.8]], rho: 1600, n_re: 1.53, n_im: 0.01, chi: 1, kappa: 0.3, assumed: T.concat(["rh_pct"]),
+      notes: "A typical continental background: nucleation-Aitken, accumulation and coarse modes." },
+    { id: "chamber-soa", group: "Environment", maker: "", model: "Environmental chamber, secondary organic aerosol", status: "current", rh_pct: 40,
+      modes: [[2e4, 120, 1.5]], rho: 1300, n_re: 1.45, n_im: 0, chi: 1, kappa: 0.1, assumed: T.concat(["rh_pct"]),
+      notes: "Grows with time as organics condense; set the mode to the time you are simulating." },
+  ];
+  // Block values for a source entry: modes spread to m1N…m3S (missing modes get zero number).
+  function sourceParams(e) {
+    const o = { flow_lpm: e.flow_lpm != null ? e.flow_lpm : null, rh_pct: e.rh_pct, rho: e.rho, n_re: e.n_re, n_im: e.n_im, chi: e.chi, kappa: e.kappa };
+    for (let i = 0; i < 3; i++) { const m = (e.modes || [])[i]; o[`m${i + 1}N`] = m ? m[0] : 0; o[`m${i + 1}G`] = m ? m[1] : null; o[`m${i + 1}S`] = m ? m[2] : null; }
+    return o;
+  }
+
   // Community-corrected responses: written by tools/analyze_submissions.js from shared datasets (data/), inlined by build.py
   const COMMUNITY = (typeof root !== "undefined" && root.STREAM_COMMUNITY) || { responses: {} };
-  const api = { cpc: CPC, ops: OPS, systems: SYSTEMS, cpcParams, opsJob, opsParams, community: COMMUNITY };
+  const api = { cpc: CPC, ops: OPS, source: SOURCES, systems: SYSTEMS, cpcParams, opsJob, opsParams, sourceParams, community: COMMUNITY };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.STREAM_CATALOG = api;
 })(typeof self !== "undefined" ? self : this);
