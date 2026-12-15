@@ -17,6 +17,7 @@ async def main():
         await pg.wait_for_function(done, timeout=60000)
         check("Setup values not visible", not await pg.is_visible("#values"))
         check("Setup values heading not visible", not await pg.is_visible("#h-setup"))
+        await pg.click('#rtabs [data-rtab="raw"]'); await pg.wait_for_timeout(100)
         check("CPC counts chart visible with the SMPS template", await pg.is_visible("#c2card"))
         # source -> APS: no SMPS, so the raw CPC chart disappears
         await pg.click("#dg-new"); await pg.click("#dg-new"); await pg.wait_for_timeout(300)
@@ -24,7 +25,8 @@ async def main():
         await pg.select_option("#dgi-type", "aps"); await pg.wait_for_timeout(200)
         await pg.click("#dg-tube"); await node(pg, "Aerosol source").click(); await node(pg, "APS").click(); await pg.wait_for_timeout(300)
         await pg.click("#run"); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(400)
-        check("raw CPC chart not visible without a DMA–CPC", not await pg.is_visible("#c2card"))
+        check("raw CPC chart not visible without a DMA–CPC", not await pg.is_visible("#c2card") and not await pg.is_visible('#rtabs [data-rtab="raw"]'))
+        await pg.click('#rtabs [data-rtab="sum"]')
         lg = await pg.inner_text("#lg1")
         check("legend explains A and B", "APS, inversion A (" in lg and "same models as Truth" in lg, lg)
         # atomizer 3 L/min into APS 5 L/min: blocked

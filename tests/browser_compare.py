@@ -15,6 +15,7 @@ async def main():
         await pg.goto("file://" + str(ROOT / "index.html")); await pg.evaluate("localStorage.clear()"); await pg.reload()
         done = "document.getElementById('status').textContent.startsWith('Done')"
         await pg.wait_for_function(done, timeout=60000)
+        if await pg.is_visible('#rtabs [data-rtab="cmp"]'): await pg.click('#rtabs [data-rtab="cmp"]')
         check("card shown with one SMPS (inversions A and B)", await pg.is_visible("#cmpcard"))
         await pg.select_option("#dg-tpl", "neutapps"); await pg.wait_for_timeout(500); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(500)
         opts = await pg.eval_on_selector_all("#cmp1 option", "os => os.map(o => o.textContent)")

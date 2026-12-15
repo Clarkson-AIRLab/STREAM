@@ -359,8 +359,18 @@
     const my = (ay + by) / 2;
     return { d: `M${ax},${ay} C${ax},${my} ${bx},${my} ${bx},${by}`, mx: (ax + bx) / 2, my };
   }
+  // in the compact view the drawing is fitted to the blocks; the detailed view keeps the full canvas
+  function fitView() {
+    if (!document.body.classList.contains("compact")) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
+    if (drag && drag.kind === "move") return;
+    const ns = st.graph.nodes; if (!ns.length) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
+    let x0 = Math.min(...ns.map((n) => n.x)) - 30, y0 = Math.min(...ns.map((n) => n.y)) - 30, x1 = Math.max(...ns.map((n) => n.x + NW)) + 40, y1 = Math.max(...ns.map((n) => n.y + NH)) + 30;
+    const minW = 520, minH = 200; if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; } if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    svg.setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(x1 - x0)} ${Math.round(y1 - y0)}`);
+  }
+  window.addEventListener("stream:layout", () => { if (st.graph) render(); });
   function render() {
-    const g = st.graph; svg.innerHTML = "";
+    const g = st.graph; svg.innerHTML = ""; fitView();
     const defs = el("defs", {}, svg);
     const mkr = el("marker", { id: "dg-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", fill: "var(--ink-3)" }, mkr);
@@ -707,6 +717,7 @@
     $("dg-tpl").value = key || "";
     const t = key && TEMPLATES.find((x) => x.key === key);
     $("dg-tpl-desc").textContent = t ? t.desc : "Edited or uploaded diagram.";
+    $("dg-tpl").title = t ? t.desc : "Edited or uploaded diagram.";
   }
   function togglePop(btn, pop) { const open = pop.hidden; ["dg-upload-pop", "dg-saved-pop"].forEach((id) => { $(id).hidden = true; }); ["dg-upload-btn", "dg-saved-btn"].forEach((id) => $(id).setAttribute("aria-expanded", "false")); pop.hidden = !open; btn.setAttribute("aria-expanded", String(open)); }
   $("dg-upload-btn").addEventListener("click", () => togglePop($("dg-upload-btn"), $("dg-upload-pop")));
