@@ -72,3 +72,13 @@
 .dg-fmt { font-size: 0.74rem; color: var(--ink-3); max-width: 90ch; }
 .dg-pstats .st.cmp { border-color: var(--s-mc); }
 #dg-probe-v[hidden], .dg-io [hidden] { display: none; }
+
+.dg-meas { display: grid; gap: 10px; border-top: 1px solid var(--rule-2); padding-top: 12px; }
+.dg-mlist { display: grid; gap: 6px; }
+.dg-mlist .mi { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid var(--rule-2); border-radius: 4px; padding: 6px 9px; }
+.dg-mlist .mi small { color: var(--ink-3); font-size: 0.74rem; }
+.dg-mout { display: grid; gap: 12px; }
+.dg-mout h4 { margin: 0; font-size: 0.86rem; }
+.dg-madd { display: grid; gap: 8px; border: 1px dashed var(--rule-2); border-radius: 4px; padding: 10px; }
+.dg-mopts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+.dg-mopts .fl input, .dg-mopts .fl select { width: 100%; }

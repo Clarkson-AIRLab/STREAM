@@ -1215,22 +1215,29 @@ window.STREAM_SITE = {
     return { t, y, header };
   }
   function setMeasMsg(text, err) { msg("measMsg", text, err); }
+  // Reads a DMA scan file (time from the start of the up-scan, CPC counts or concentration). Used here and by
+  // the setup diagram's "Measured data at this point" for a CPC after a DMA.
+  function parseScan(text, name) {
+    const { t, y, header } = readTwoCols(text);
+    if (t.length < 5) throw new Error("Couldn't find at least five rows of time (s) and counts.");
+    const order = t.map((v, i) => i).sort((a, b) => t[a] - t[b]);
+    const conc = /cm-3|cm⁻³|cm\^-3|#\/cc|\/cm3|#\/cm|concentration/.test(header);
+    return { name: String(name || "measured scan").replace(/\.[^.]+$/, "").slice(0, 60), t: order.map((i) => t[i]), y: order.map((i) => y[i]), conc };
+  }
+  function setMeasured(m) {
+    state.measured = m || null; $("measRm").hidden = !m;
+    if (m) {
+      const span = m.t[m.t.length - 1] - m.t[0];
+      setMeasMsg(`Loaded ${m.t.length} records covering ${span.toFixed(0)} s, read as ${m.conc ? "concentrations (cm⁻³)" : "counts per record"}. Results now show the inversions of this scan.`);
+    } else setMeasMsg("");
+    go();
+  }
   $("measFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
-    try {
-      const { t, y, header } = readTwoCols(await f.text());
-      if (t.length < 5) throw new Error("Couldn't find at least five rows of time (s) and counts.");
-      const order = t.map((v, i) => i).sort((a, b) => t[a] - t[b]);
-      const conc = /cm-3|cm⁻³|cm\^-3|#\/cc|\/cm3|#\/cm|concentration/.test(header);
-      state.measured = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), t: order.map((i) => t[i]), y: order.map((i) => y[i]), conc };
-      $("measRm").hidden = false;
-      const span = state.measured.t[state.measured.t.length - 1] - state.measured.t[0];
-      setMeasMsg(`Loaded ${t.length} records covering ${span.toFixed(0)} s, read as ${conc ? "concentrations (cm⁻³)" : "counts per record"}. Results now show the inversions of this scan.`);
-      if (window.streamTrack) window.streamTrack("upload-scan");
-      go();
-    } catch (err) { setMeasMsg(err.message, true); }
+    try { setMeasured(parseScan(await f.text(), f.name)); if (window.streamTrack) window.streamTrack("upload-scan"); }
+    catch (err) { setMeasMsg(err.message, true); }
   });
-  $("measRm").addEventListener("click", () => { state.measured = null; $("measRm").hidden = true; setMeasMsg(""); go(); });
+  $("measRm").addEventListener("click", () => setMeasured(null));
   $("refFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
     try {
@@ -1292,6 +1299,14 @@ window.STREAM_SITE = {
     ["chi", "Shape factor", (I) => I.some((i) => i.kind === "aps") && I.some((i) => i.kind === "smps"), "needs an APS and an SMPS"],
     ["kappa", "Hygroscopicity κ", (I) => { const r = I.map((i) => i.rh || 0); return Math.max(...r) - Math.min(...r) > 0.2; }, "needs instruments at different humidity"],
   ];
+  // Size distributions attached to an instrument block in the setup diagram feed the fit panel too.
+  function fitAttach(kind, label, bins) {
+    const ins = fitInstruments().find((i) => kind === "smps" ? i.kind === "smps" : kind === "aps" ? i.kind === "aps" : i.kind === "ops" && i.key.endsWith(":" + label));
+    if (!ins) return null;
+    if (bins) fit.data[ins.key] = bins; else delete fit.data[ins.key];
+    renderFitRows();
+    return ins.name;
+  }
   function renderFitRows() {
     const I = fitInstruments();
     $("fitRows").innerHTML = I.length ? I.map((ins, k) => {
@@ -1448,7 +1463,7 @@ window.STREAM_SITE = {
   const onRun = [];
   onRun.push(renderFitRows);
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,
-    readJob, drawChart, legend, interpLog, niceTicks, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
+    readJob, drawChart, legend, interpLog, niceTicks, getLastRun: () => lastRun, parseScan, setMeasured, fitAttach, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
   renderLedger();
   renderAllSources(); initNav();
   renderContribs();

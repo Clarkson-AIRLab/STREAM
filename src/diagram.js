@@ -583,7 +583,7 @@ Rules:
     const m = $("dg-savemsg"), name = $("dg-name").value.trim();
     if (!db) { m.textContent = window.STREAM_BACKEND ? "Saving is unavailable right now. Try reloading the page." : "Saving needs a signed-in claude.ai view."; m.className = "formmsg err"; return; }
     if (!name) { m.textContent = "Give the setup a name."; m.className = "formmsg err"; return; }
-    const graph = { nodes: st.graph.nodes.map((n) => ({ id: n.id, type: n.type, label: n.label, x: Math.round(n.x), y: Math.round(n.y), params: n.params, userTF: n.userTF || null, exp: n.exp || null })), edges: st.graph.edges.map((e) => Object.assign({}, e, { userTF: e.userTF || null, exp: e.exp || null })) };
+    const graph = { nodes: st.graph.nodes.map((n) => ({ id: n.id, type: n.type, label: n.label, x: Math.round(n.x), y: Math.round(n.y), params: n.params, userTF: n.userTF || null, meas: measOf(n).length ? measOf(n) : null })), edges: st.graph.edges.map((e) => Object.assign({}, e, { userTF: e.userTF || null, meas: measOf(e).length ? measOf(e) : null, exp: undefined })) };
     try {
       const share = !!(window.STREAM_BACKEND && $("dg-share").checked);
       await db.collection("setups").add({ name: name.slice(0, 80), graph, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
@@ -601,7 +601,7 @@ Rules:
   function runProbe() {
     const body = $("dg-probe-body"), empty = $("dg-probe-empty");
     const g = st.graph, sel = st.sel;
-    const hide = (msg) => { body.hidden = true; empty.hidden = false; empty.textContent = msg; $("dg-probe-title").textContent = "Probe"; tfHide(msg.replace(/^Select a block or a tube to see the aerosol at that point.*$/, "Select a block or a tube to see its transfer function: the fraction of particles of each size that it passes, counts or selects.")); };
+    const hide = (msg) => { lastCtx = null; lastProbeR = null; renderMeas(); body.hidden = true; empty.hidden = false; empty.textContent = msg; $("dg-probe-title").textContent = "Probe"; tfHide(msg.replace(/^Select a block or a tube to see the aerosol at that point.*$/, "Select a block or a tube to see its transfer function: the fraction of particles of each size that it passes, counts or selects.")); };
     if (!sel) return hide("Select a block or a tube to see the aerosol at that point: at a block's outlet, or at the end of a tube.");
     let path, title, skipLast = false;
     if (sel.kind === "node") {
@@ -655,12 +655,14 @@ Rules:
     body.hidden = false; empty.hidden = true;
     try { runTF({ sel, path, edgeQ, job, params, truth, V }); } catch (err) { tfHide("The transfer function couldn't be computed for this block."); }
     drawProbe(r, { title, uf, item: selectedItem(), V, seg, imp, neu, dmaNode, cpcAfter, lastQ: path.edges.length ? edgeQ.get(path.edges[path.edges.length - 1].id) : null });
+    lastCtx = { sel, path, edgeQ, job, params, truth, V }; lastProbeR = r;
+    try { renderMeas(); } catch (err) { $("dg-mout").innerHTML = `<p class="formmsg err">Couldn't compare the measured data here.</p>`; }
   }
   function drawProbe(r, ctx) {
     const LN10 = Math.LN10;
     const xs = r.x.map((v) => v * 1e9), ds = r.d.map((v) => v * 1e9);
     const src = r.src.map((v) => v * LN10), here = r.here.map((v) => v * LN10), single = r.single ? r.single.map((v) => v * LN10) : null;
-    const exy = ctx.item && ctx.item.exp ? ctx.item.exp.y.filter((v) => v > 0) : [];
+    const exy = ctx.item && measDist(ctx.item) ? measDist(ctx.item).y.filter((v) => v > 0) : [];
     const ymax = Math.max(...src, ...here, ...exy) * 2 || 1, ymin = Math.max(ymax / 1e6, 1e-4);
     const decades = []; for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
     const series = [
@@ -668,9 +670,8 @@ Rules:
       { name: ctx.dmaNode ? "Leaving the DMA, all charges" : "At this point", x: xs, y: here, color: "var(--s-b)", area: true, areaOpacity: 0.15, at: (v) => UI.interpLog(xs, here, v) },
     ];
     if (single) series.push({ name: "Singly charged only", x: xs, y: single, color: "var(--s-a)", dash: true, at: (v) => UI.interpLog(xs, single, v) });
-    const ex = ctx.item && ctx.item.exp;
+    const ex = ctx.item && measDist(ctx.item);
     if (ex) series.push({ name: `Measured: ${ex.name}`, x: ex.x, y: ex.y, color: "var(--s-mc)", width: 1.25, markers: ex.x.length <= 80, at: (v) => (v < ex.x[0] || v > ex.x[ex.x.length - 1]) ? NaN : UI.interpLog(ex.x, ex.y, v) });
-    $("dg-pexp-rm").hidden = !ex;
     UI.legend($("dg-plg"), series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "" })));
     UI.drawChart($("dg-pc"), {
       label: "Size distribution at the probed point",
@@ -942,17 +943,6 @@ Rules:
   });
   $("dg-tfuse").addEventListener("change", () => { const item = selectedItem(); if (item && item.userTF) { item.userTF.use = $("dg-tfuse").checked; changedData(); scheduleProbe(); } });
   $("dg-tfrm").addEventListener("click", () => { const item = selectedItem(); if (item) { delete item.userTF; changedData(); scheduleProbe(); } });
-  $("dg-pexp").addEventListener("change", async (ev) => {
-    const f = ev.target.files[0]; ev.target.value = ""; const item = selectedItem(); if (!f || !item) return;
-    try {
-      const p = parseTwoCol(await f.text(), "dist");
-      item.exp = { name: f.name.replace(/\.[^.]+$/, "").slice(0, 60), x: p.x, y: p.y };
-      changedData(); runProbe();
-      $("dg-pmsg").textContent = `Loaded ${p.x.length} points from ${f.name}.${p.notes.length ? " " + p.notes.join(" ") : ""}`; $("dg-pmsg").className = "formmsg ok";
-      if (window.streamTrack) window.streamTrack("upload-measured");
-    } catch (err) { $("dg-pmsg").textContent = err.message; $("dg-pmsg").className = "formmsg err"; }
-  });
-  $("dg-pexp-rm").addEventListener("click", () => { const item = selectedItem(); if (item) { delete item.exp; $("dg-pmsg").textContent = ""; changedData(); runProbe(); } });
   $("dg-pdl").addEventListener("click", () => {
     if (!lastProbe) return;
     download(`stream-probe-${slug(lastProbe.title.replace(/^Probe at (the )?/, ""))}.csv`, toCSV(setupMeta().concat([lastProbe.title], lastProbe.meta), lastProbe.cols));
@@ -962,6 +952,453 @@ Rules:
   function changedData() { st.dirty = true; }
   $("dg-pv").addEventListener("input", scheduleProbe);
   UI.onRun.push(scheduleProbe);
+
+  // ------------------------------------------------------------ measured data attached to a block or tube
+  // Each block or tube can carry several measurements (item.meas). Every kind is compared with what the
+  // simulation gives at the same point:
+  //   curve   efficiency or penetration against size, for a stated test aerosol -> the block's model for that aerosol
+  //   dist    size distribution (one or many times)       -> the probe here; at an instrument also the fit panel
+  //   ts      number concentration over time               -> the probe's number concentration here
+  //   current electrometer current over time              -> converted to number, as ts
+  //   chan    raw channel counts of an optical counter      -> the simulated counts per channel
+  //   scan    raw DMA scan (CPC after a DMA)                -> inverted in Results with assumptions A and B
+  const MKINDS = {
+    curve: { label: "Efficiency or penetration curve against size",
+      fmt: "Two columns: diameter (nm; write µm in the header if micrometres) and the fraction counted or passed (0–1, or %). Describe the test aerosol above so the model is run for the same particles. Add one file per test aerosol." },
+    dist: { label: "Size distribution",
+      fmt: "Either two columns, diameter and value, or a table with one row per time and one column per size bin (bin diameters in the header row). Values can be dN/dlogDp or concentration per bin; rows are averaged. Diameters in nm unless the header says µm." },
+    ts: { label: "Number concentration over time",
+      fmt: "Two columns: time (seconds, hh:mm:ss, or date and time) and number concentration in cm⁻³ (per litre if the header says /L)." },
+    current: { label: "Electrometer current over time",
+      fmt: "Two columns: time and current (fA unless the header says pA, nA or A). Converted to number concentration with the flow above, assuming one charge per particle." },
+    chan: { label: "Raw channel counts",
+      fmt: "One row per channel: channel number and counts, or just counts in channel order, for one sample of the length set on this block." },
+    scan: { label: "Raw DMA scan (CPC counts over the scan)",
+      fmt: "Two columns: time from the start of the up-scan (s) and CPC counts per record (concentrations if the header says cm-3). Inverted in Results with assumptions A and B." },
+  };
+  const TEST_AEROSOLS = [
+    { key: "psl", name: "PSL spheres", rho: 1050, chi: 1, n: 1.59, k: 0 },
+    { key: "oleic", name: "Oleic acid", rho: 895, chi: 1, n: 1.46, k: 0 },
+    { key: "dehs", name: "DEHS", rho: 912, chi: 1, n: 1.45, k: 0 },
+    { key: "as", name: "Ammonium sulfate", rho: 1770, chi: 1.03, n: 1.53, k: 0 },
+    { key: "nacl", name: "Sodium chloride", rho: 2165, chi: 1.08, n: 1.54, k: 0 },
+    { key: "custom", name: "", rho: 1000, chi: 1, n: 1.5, k: 0 },
+  ];
+  const M_COLORS = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "var(--s-truth)", "var(--ink-3)"];
+  let lastCtx = null, lastProbeR = null, measFor = null;
+
+  function measOf(item) {
+    if (!item) return [];
+    if (item.exp && !item.meas) { item.meas = [Object.assign({ id: nid(), kind: "dist", rows: 1, weight: "dN/dlogDp" }, item.exp)]; delete item.exp; }
+    return item.meas || (item.meas = []);
+  }
+  const measDist = (item) => measOf(item).find((m) => m.kind === "dist") || null;
+  function hasDmaUpstream(n) { const p = findPath(st.graph, (x) => x.id === n.id); return !!(p && p.nodes.some((x) => x.type === "dma")); }
+  function kindsFor(item, isEdge) {
+    if (isEdge) return ["curve", "dist", "ts"];
+    if (item.type === "source") return ["dist", "ts"];
+    const k = ["curve", "dist", "ts"];
+    if (item.type === "cpc" && hasDmaUpstream(item)) k.push("scan");
+    if (item.type === "ops") k.push("chan");
+    if (item.type === "electrometer") k.push("current");
+    return k;
+  }
+
+  // ---- reading files
+  const NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+  function numOf(c) { const s = String(c).trim().replace(/^[<>≥≤]/, "").replace(/\s*(nm|µm|um)$/i, ""); return NUM_RE.test(s) ? parseFloat(s) : NaN; }
+  function timeOf(c) {
+    const s = String(c).trim();
+    let m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*([ap]\.?m\.?)?$/i);
+    if (m) { let h = +m[1]; if (m[4]) { const pm = /p/i.test(m[4]); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; } return h * 3600 + (+m[2]) * 60 + (+m[3] || 0); }
+    if (/^\d{4}-\d{2}-\d{2}([T ]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(s)) { const t = Date.parse(s.replace(" ", "T")); return isFinite(t) ? t / 1000 : null; }
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:[ T]+(.+))?$/);
+    if (m) { const y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; const d = Date.UTC(y, +m[1] - 1, +m[2]) / 1000; if (!m[4]) return d; const tt = timeOf(m[4]); return tt == null ? null : d + tt; }
+    return null;
+  }
+  const isDateOnly = (c) => /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})$/.test(String(c).trim());
+  function readGrid(text) {
+    const all = text.split(/\r?\n/), comments = all.filter((l) => /^\s*#/.test(l)).join(" ").toLowerCase();
+    const lines = all.filter((l) => l.trim() && !/^\s*#/.test(l));
+    const sample = lines.slice(0, 30).join("\n");
+    const delim = sample.includes("\t") ? "\t" : sample.includes(",") ? "," : sample.includes(";") ? ";" : null;
+    const rows = lines.map((l) => (delim ? l.split(delim) : l.trim().split(/\s+/)).map((c) => c.trim().replace(/^"(.*)"$/, "$1")));
+    return { rows, comments };
+  }
+  const isValue = (c) => isFinite(numOf(c)) || timeOf(c) != null;
+  function dataStart(rows, minCols) { return rows.findIndex((r) => r.length >= minCols && isValue(r[0]) && r.slice(1).some((c) => isFinite(numOf(c)))); }
+  function headText(rows, first, comments) { return (rows.slice(0, Math.max(first, 0)).map((r) => r.join(" ")).join(" ") + " " + comments).toLowerCase(); }
+
+  function parseDist(text, opts, item) {
+    const { rows, comments } = readGrid(text), notes = [];
+    // a header row of increasing bin diameters means one row per time
+    let hi = -1, cols = [];
+    for (let i = 0; i < rows.length && hi < 0; i++) {
+      const idx = [], vals = [];
+      rows[i].forEach((c, j) => { const v = numOf(c); if (isFinite(v) && v > 0) { idx.push(j); vals.push(v); } });
+      let run = [];
+      for (let a = 0; a < idx.length; a++) { if (run.length && !(vals[a] > vals[a - 1] && idx[a] === idx[a - 1] + 1)) { if (run.length >= 5) break; run = []; } run.push(a); }
+      const textCells = rows[i].some((c) => c && !isValue(c));
+      if (run.length >= 5 && (textCells || i === 0) && rows.slice(i + 1).some((r) => r.length >= idx[run[run.length - 1]])) { hi = i; cols = run.map((a) => ({ j: idx[a], d: vals[a] })); }
+    }
+    let x, y, nrows = 1, header;
+    if (hi >= 0) {
+      header = headText(rows, hi + 1, comments);
+      const data = rows.slice(hi + 1).filter((r) => cols.filter((c) => isFinite(numOf(r[c.j] || ""))).length >= cols.length / 2);
+      if (!data.length) throw new Error("Found the size-bin header but no rows of values under it.");
+      x = cols.map((c) => c.d);
+      y = cols.map((c) => { const v = data.map((r) => numOf(r[c.j] || "")).filter(isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN; });
+      nrows = data.length;
+      if (nrows > 1) notes.push(`Averaged ${nrows} rows.`);
+    } else {
+      const first = dataStart(rows, 2);
+      if (first < 0) throw new Error("Couldn't find rows of diameter and value, or a header row of bin diameters.");
+      header = headText(rows, first, comments);
+      const data = rows.slice(first).filter((r) => isFinite(numOf(r[0])) && isFinite(numOf(r[1])));
+      const three = data.length && data.every((r) => r.length >= 3 && isFinite(numOf(r[2])) && numOf(r[1]) > numOf(r[0]));
+      x = data.map((r) => three ? Math.sqrt(numOf(r[0]) * numOf(r[1])) : numOf(r[0]));
+      y = data.map((r) => numOf(three ? r[2] : r[1]));
+      if (three) notes.push("Read as lower edge, upper edge, value.");
+    }
+    if (x.length < 3) throw new Error("Need at least three size bins.");
+    // units
+    let um = opts.units === "um" || (opts.units !== "nm" && /µm|\bum\b|micron/.test(header));
+    if (!um && opts.units !== "nm" && item && (item.type === "aps" || item.type === "ops") && Math.max(...x) < 50) { um = true; notes.push("Diameters below 50 read as µm for this instrument; choose nm above if not."); }
+    else if (um) notes.push("Diameters read as µm.");
+    if (um) x = x.map((v) => v * 1000);
+    const ord = x.map((v, i) => i).sort((a, b) => x[a] - x[b]);
+    x = ord.map((i) => x[i]); y = ord.map((i) => y[i]);
+    // weighting
+    if (/d\s*[svm]\s*\/\s*dlog/.test(header) && opts.weight === "auto") throw new Error("This looks like a surface, volume or mass distribution. Upload number (dN/dlogDp or counts per bin), or choose the weighting above.");
+    let perBin = opts.weight === "dN" || (opts.weight === "auto" && !/dlog|d\s*log|\/\s*dlog/.test(header) && /\bdn\b|count|conc|#\/cm|cm-3|cm⁻³/.test(header));
+    if (perBin) {
+      const e = x.map((v, i) => (i === 0 ? v / Math.sqrt(x[1] / v) : Math.sqrt(x[i - 1] * v))); e.push(x[x.length - 1] * Math.sqrt(x[x.length - 1] / x[x.length - 2]));
+      y = y.map((v, i) => v / Math.log10(e[i + 1] / e[i]));
+      notes.push("Values read as concentration per bin and converted to dN/dlogDp.");
+    } else if (opts.weight === "auto" && !/dlog/.test(header)) notes.push("Values read as dN/dlogDp (cm⁻³); choose per bin above if they are not.");
+    return { x, y: y.map((v) => (isFinite(v) ? Math.max(v, 0) : NaN)), rows: nrows, weight: "dN/dlogDp", notes };
+  }
+  function parseSeries(text, kind, opts) {
+    const { rows, comments } = readGrid(text), notes = [];
+    const first = dataStart(rows, 2);
+    if (first < 0) throw new Error("Couldn't find rows of time and value.");
+    const header = headText(rows, first, comments);
+    const t = [], y = [];
+    let clock = false;
+    rows.slice(first).forEach((r) => {
+      let tt = null, j = 1;
+      if (isDateOnly(r[0]) && r.length > 2 && timeOf(r[1]) != null && !isFinite(numOf(r[1]))) { tt = timeOf(r[0]) + timeOf(r[1]); j = 2; clock = true; }
+      else if (isFinite(numOf(r[0]))) tt = numOf(r[0]);
+      else { tt = timeOf(r[0]); clock = clock || tt != null; }
+      const v = numOf(r[j] || "");
+      if (tt != null && isFinite(v)) { t.push(tt); y.push(v); }
+    });
+    if (t.length < 2) throw new Error("Need at least two rows of time and value.");
+    for (let i = 1; i < t.length; i++) if (clock && t[i] < t[i - 1] - 43200) for (let k = i; k < t.length; k++) t[k] += 86400;   // past midnight
+    const t0 = t[0]; const ts = t.map((v) => v - t0);
+    let scale = 1;
+    if (kind === "ts") {
+      const perL = opts.units === "L" || (opts.units === "auto" && /\/\s*l\b|per\s*l(it(er|re))?\b|#\/l\b/.test(header));
+      if (perL) { scale = 1e-3; notes.push("Read as per litre, converted to cm⁻³."); }
+    } else {
+      const u = opts.units !== "auto" ? opts.units : /\bna\b|\(na\)|nanoamp/.test(header) ? "nA" : /\bpa\b|\(pa\)|picoamp/.test(header) ? "pA" : /\(a\)|\bamps?\b|\bampere/.test(header) && !/fa|pa|na/.test(header) ? "A" : "fA";
+      scale = { fA: 1e-15, pA: 1e-12, nA: 1e-9, A: 1 }[u];
+      if (opts.units === "auto") notes.push(`Current read in ${u}.`);
+    }
+    return { t: ts, y: y.map((v) => v * scale), clock, notes };
+  }
+  function parseChannels(text) {
+    const { rows } = readGrid(text);
+    const first = rows.findIndex((r) => r.length && isFinite(numOf(r[0])));
+    if (first < 0) throw new Error("Couldn't find rows of channel counts.");
+    const data = rows.slice(first).filter((r) => r.length && isFinite(numOf(r[0])));
+    let y;
+    if (data.every((r) => r.length >= 3 && numOf(r[1]) > numOf(r[0]) && isFinite(numOf(r[2])))) y = data.map((r) => numOf(r[2]));
+    else if (data.every((r) => r.length >= 2 && isFinite(numOf(r[1])))) { const ord = data.slice().sort((a, b) => numOf(a[0]) - numOf(b[0])); y = ord.map((r) => numOf(r[1])); }
+    else y = data.map((r) => numOf(r[0]));
+    if (y.length < 2) throw new Error("Need at least two channels.");
+    return { y };
+  }
+
+  // ---- aerodynamic diameter of a particle (nm) for a test aerosol: Stokes regime, slip after Kim et al. (2005)
+  function daOf(dnm, rho, chi, T) {
+    const lam = 67.3 * ((T || 296.15) / 296.15), cc = (d) => { const kn = 2 * lam / d; return 1 + kn * (1.165 + 0.483 * Math.exp(-0.997 / kn)); };
+    let da = dnm * Math.sqrt(rho / 1000);
+    for (let i = 0; i < 30; i++) da = dnm * Math.sqrt(rho * cc(dnm) / (1000 * chi * cc(da)));
+    return da;
+  }
+  const interpLogX = (X, Y, v) => { if (!(v >= X[0] && v <= X[X.length - 1])) return NaN; let i = 1; while (i < X.length - 1 && X[i] < v) i++; const f = X[i] === X[i - 1] ? 0 : Math.log(v / X[i - 1]) / Math.log(X[i] / X[i - 1]); return Y[i - 1] + f * (Y[i] - Y[i - 1]); };
+  function d50(X, Y) {
+    for (let i = 1; i < X.length; i++) {
+      const a = Y[i - 1] - 0.5, b = Y[i] - 0.5;
+      if (isFinite(a) && isFinite(b) && a * b <= 0 && a !== b) return Math.exp(Math.log(X[i - 1]) + (a / (a - b)) * Math.log(X[i] / X[i - 1]));
+    }
+    return NaN;
+  }
+  // model curve of the selected block for a measured curve's test aerosol, against the curve's kind of diameter
+  function curveModel(m, item) {
+    const c = lastCtx; if (!c) return { msg: "Connect this point to an aerosol source to compare with the model." };
+    const bs = blockSpec(item, c.sel.kind === "edge", c.path, c.edgeQ, c.params, c.truth, c.V);
+    if (bs.msg) return { msg: bs.msg };
+    const a = m.aerosol;
+    const params = Object.assign({}, bs.params, { rho: a.rho, chi: a.chi, n_re: a.n, n_im: a.k, kappa: 0 });
+    const truth = Object.assign({}, bs.truth, { shape: a.chi > 1 ? "chi" : "sphere" });
+    const spec = Object.assign({}, bs.spec, { rh: 0 });
+    if (spec.kind === "dryer") { spec.rhIn = 0; spec.rhOut = 0; }
+    const r = UI.engine().blockResponse({ params, truth, custom: c.job.custom, block: spec });
+    const main = r.series.find((s) => s.main) || r.series[0];
+    const x = Array.from(r.x), y = Array.from(main.y);
+    return { x: m.xType === "aerodynamic" ? x.map((d) => daOf(d, a.rho, a.chi, c.params.T)) : x, y, name: main.name, yLabel: r.yLabel };
+  }
+
+  // ---- adding and removing
+  function optsHTML(kind, item, isEdge) {
+    const f = (id, label, html) => `<label class="fl"><span>${label}</span>${html}</label>`;
+    if (kind === "curve") {
+      const aero = !isEdge && ["aps", "impactor", "cyclone"].includes(item.type);
+      return f("dm-preset", "Test aerosol", `<select id="dm-preset">${TEST_AEROSOLS.map((t) => `<option value="${t.key}">${t.key === "custom" ? "Other" : esc(t.name)}</option>`).join("")}</select>`)
+        + f("dm-aer", "Name", `<input type="text" id="dm-aer" value="PSL spheres">`)
+        + f("dm-rho", "Density (kg/m³)", `<input type="number" id="dm-rho" value="1050" min="100" step="10">`)
+        + f("dm-chi", "Shape factor χ", `<input type="number" id="dm-chi" value="1" min="1" step="0.01">`)
+        + f("dm-n", "Refractive index", `<input type="number" id="dm-n" value="1.59" min="1" step="0.01">`)
+        + f("dm-k", "Absorption (imaginary)", `<input type="number" id="dm-k" value="0" min="0" step="0.001">`)
+        + f("dm-xt", "Diameter in the file", `<select id="dm-xt"><option value="particle"${aero ? "" : " selected"}>Particle (volume-equivalent) diameter</option><option value="aerodynamic"${aero ? " selected" : ""}>Aerodynamic diameter</option></select>`);
+    }
+    if (kind === "dist") return f("dm-u", "Diameters", `<select id="dm-u"><option value="auto">From the header</option><option value="nm">nm</option><option value="um">µm</option></select>`)
+      + f("dm-w", "Values", `<select id="dm-w"><option value="auto">From the header</option><option value="dNdlog">dN/dlogDp (cm⁻³)</option><option value="dN">Concentration per bin (cm⁻³)</option></select>`);
+    if (kind === "ts") return f("dm-tu", "Units", `<select id="dm-tu"><option value="auto">From the header</option><option value="cm3">cm⁻³</option><option value="L">per litre</option></select>`);
+    if (kind === "current") {
+      const eIn = !isEdge && st.graph.edges.find((e) => e.to === item.id), q = (eIn && +eIn.flow_lpm) || 1.5;
+      return f("dm-q", "Flow through it (L/min)", `<input type="number" id="dm-q" value="${q}" min="0.01" step="0.1">`)
+        + f("dm-iu", "Current", `<select id="dm-iu"><option value="auto">From the header</option><option value="fA">fA</option><option value="pA">pA</option><option value="nA">nA</option><option value="A">A</option></select>`);
+    }
+    return "";
+  }
+  function measControls(item, isEdge) {
+    const key = item ? (isEdge ? "e:" : "n:") + item.id : null;
+    if (key === measFor) return;
+    measFor = key;
+    $("dg-mmsg").textContent = "";
+    if (!item) return;
+    const kinds = kindsFor(item, isEdge);
+    $("dg-mkind").innerHTML = kinds.map((k) => `<option value="${k}">${MKINDS[k].label}</option>`).join("");
+    showOpts();
+  }
+  function showOpts() {
+    const item = selectedItem(), isEdge = st.sel && st.sel.kind === "edge", kind = $("dg-mkind").value;
+    if (!item) return;
+    $("dg-mopts").innerHTML = optsHTML(kind, item, isEdge);
+    $("dg-mfmt").textContent = MKINDS[kind] ? MKINDS[kind].fmt : "";
+    const pre = $("dm-preset");
+    if (pre) pre.addEventListener("change", () => {
+      const t = TEST_AEROSOLS.find((a) => a.key === pre.value); if (!t) return;
+      if (t.key !== "custom") $("dm-aer").value = t.name; else { $("dm-aer").value = ""; $("dm-aer").focus(); }
+      $("dm-rho").value = t.rho; $("dm-chi").value = t.chi; $("dm-n").value = t.n; $("dm-k").value = t.k;
+    });
+  }
+  $("dg-mkind").addEventListener("change", showOpts);
+  const val = (id, d) => { const el = $(id); return el ? el.value : d; };
+  $("dg-mfile").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ""; const item = selectedItem(); if (!f || !item) return;
+    const kind = $("dg-mkind").value, isEdge = st.sel.kind === "edge", name = f.name.replace(/\.[^.]+$/, "").slice(0, 60);
+    const say = (t, bad) => { $("dg-mmsg").textContent = t; $("dg-mmsg").className = "formmsg " + (bad ? "err" : "ok"); };
+    try {
+      if (f.size > 5e6) throw new Error("That file is over 5 MB. Upload a shorter period or fewer columns.");
+      const text = await f.text(), list = measOf(item);
+      if (list.length >= 8) throw new Error("This point already has 8 sets of measured data. Remove one first.");
+      let m, extra = "";
+      if (kind === "curve") {
+        const p = parseTwoCol(text, "tf"), xt = val("dm-xt", "particle");
+        let x = p.x;
+        if (!/µm|um\b|micro/i.test(text.split(/\r?\n/).slice(0, 5).join(" ")) && Math.max(...x) < 50 && (xt === "aerodynamic" || (!isEdge && item.type === "aps"))) { x = x.map((v) => v * 1000); p.notes.push("Diameters below 50 read as µm."); }
+        const rho = +val("dm-rho", 1000), chi = Math.max(1, +val("dm-chi", 1)), n = Math.max(1, +val("dm-n", 1.5)), k = Math.max(0, +val("dm-k", 0));
+        if (!(rho > 0)) throw new Error("Enter the test aerosol's density.");
+        const aer = (val("dm-aer", "") || "").trim().slice(0, 40) || "Test aerosol";
+        m = { kind, name, x, y: p.y, xType: xt, aerosol: { name: aer, rho, chi, n, k } };
+        extra = p.notes.join(" ");
+      } else if (kind === "dist") {
+        const p = parseDist(text, { units: val("dm-u", "auto"), weight: { dNdlog: "dNdlog", dN: "dN" }[val("dm-w", "auto")] || "auto" }, isEdge ? null : item);
+        list.filter((x) => x.kind === "dist").forEach((x) => list.splice(list.indexOf(x), 1));     // one distribution per point
+        m = { kind, name, x: p.x, y: p.y, rows: p.rows, weight: p.weight };
+        extra = p.notes.join(" ");
+        if (!isEdge && (item.type === "aps" || item.type === "ops" || (item.type === "cpc" && hasDmaUpstream(item)))) {
+          const e = p.x.map((v, i) => (i === 0 ? v / Math.sqrt(p.x[1] / v) : Math.sqrt(p.x[i - 1] * v))); e.push(p.x[p.x.length - 1] * Math.sqrt(p.x[p.x.length - 1] / p.x[p.x.length - 2]));
+          const to = UI.fitAttach(item.type === "cpc" ? "smps" : item.type, item.label, { lo: e.slice(0, -1).map((v) => v * 1e-9), hi: e.slice(1).map((v) => v * 1e-9), y: p.y, file: f.name, fromDiagram: m.id });
+          if (to) { m.fit = true; extra += ` Also added to "Find the aerosol" as ${to}.`; }
+        }
+      } else if (kind === "ts" || kind === "current") {
+        const p = parseSeries(text, kind, { units: kind === "ts" ? ({ cm3: "cm3", L: "L" }[val("dm-tu", "auto")] || "auto") : val("dm-iu", "auto") });
+        m = { kind, name, t: p.t, y: p.y };
+        if (kind === "current") { m.q_lpm = Math.max(0.001, +val("dm-q", 1.5)); }
+        extra = p.notes.join(" ");
+      } else if (kind === "chan") {
+        m = { kind, name, y: parseChannels(text).y };
+      } else if (kind === "scan") {
+        const s = UI.parseScan(text, f.name);
+        list.filter((x) => x.kind === "scan").forEach((x) => list.splice(list.indexOf(x), 1));
+        m = { kind, name, scan: s };
+        UI.setMeasured(s);
+        extra = "Results now show the inversions of this scan.";
+      }
+      m.id = nid();
+      list.push(m);
+      changedData(); runProbe();
+      say(`Added ${name}.${extra ? " " + extra : ""}`);
+      if (window.streamTrack) window.streamTrack("upload-measured-" + kind);
+    } catch (err) { say(err.message || "Couldn't read that file.", true); }
+  });
+  function removeMeas(item, id) {
+    const list = measOf(item), m = list.find((x) => x.id === id); if (!m) return;
+    list.splice(list.indexOf(m), 1);
+    if (m.kind === "scan") UI.setMeasured(null);
+    if (m.fit) UI.fitAttach(item.type === "cpc" ? "smps" : item.type, item.label, null);
+    if (item.userTF && item.userTF.fromMeas === id) delete item.userTF;
+    changedData(); runProbe();
+  }
+  function useCurve(item, m) {
+    if (item.userTF && item.userTF.fromMeas === m.id) { delete item.userTF; changedData(); runProbe(); return; }
+    let x = m.x;
+    if (m.xType === "aerodynamic") {      // to particle size for the setup aerosol
+      const p = lastCtx ? lastCtx.params : UI.readJob().params, chi = UI.state.cfg.truth.shape === "chi" ? Math.max(1, p.chi || 1) : 1;
+      const g = gridNm(), da = g.map((d) => daOf(d, p.rho, chi, p.T));
+      x = m.x.map((v) => interpLogX(da, g, v));
+    }
+    const pts = x.map((v, i) => [v, m.y[i]]).filter((q) => isFinite(q[0]));
+    if (pts.length < 2) return;
+    item.userTF = { name: `${m.name} (${m.aerosol.name})`, x: pts.map((q) => q[0]), y: pts.map((q) => q[1]), use: true, fromMeas: m.id };
+    changedData(); runProbe();
+  }
+  $("dg-mlist").addEventListener("click", (e) => {
+    const item = selectedItem(); if (!item) return;
+    const rm = e.target.closest("[data-mrm]"), use = e.target.closest("[data-muse]");
+    if (rm) { if (rm.dataset.confirm !== "1") { rm.dataset.confirm = "1"; rm.textContent = "Confirm remove"; return; } removeMeas(item, rm.dataset.mrm); }
+    if (use) { const m = measOf(item).find((x) => x.id === use.dataset.muse); if (m) useCurve(item, m); }
+  });
+
+  // ---- showing the comparisons
+  const fmtN = (v) => !isFinite(v) ? "—" : v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v.toPrecision(2);
+  const stat = (label, v, sub) => `<div class="st cmp"><span>${label}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  function measSummary(m) {
+    if (m.kind === "curve") return `${m.x.length} points · ${esc(m.aerosol.name)}, ${m.aerosol.rho} kg/m³${m.aerosol.chi > 1 ? `, χ ${m.aerosol.chi}` : ""}, n ${m.aerosol.n} · against ${m.xType === "aerodynamic" ? "aerodynamic" : "particle"} diameter`;
+    if (m.kind === "dist") return `${m.x.length} bins, ${fmtD(m.x[0])}–${fmtD(m.x[m.x.length - 1])}${m.rows > 1 ? `, mean of ${m.rows} rows` : ""} · on the probe chart above${m.fit ? " and in Find the aerosol" : ""}`;
+    if (m.kind === "ts" || m.kind === "current") return `${m.t.length} records over ${fmtDur(m.t[m.t.length - 1])}${m.kind === "current" ? ` · flow ${m.q_lpm} L/min` : ""}`;
+    if (m.kind === "chan") return `${m.y.length} channels, ${Math.round(m.y.reduce((a, b) => a + (b || 0), 0)).toLocaleString()} counts`;
+    if (m.kind === "scan") return `${m.scan.t.length} records · inverted in Results`;
+    return "";
+  }
+  const fmtDur = (s) => s >= 7200 ? (s / 3600).toFixed(1) + " h" : s >= 120 ? (s / 60).toFixed(0) + " min" : s.toFixed(0) + " s";
+  function renderMeas() {
+    const box = $("dg-meas"), item = selectedItem(), isEdge = st.sel && st.sel.kind === "edge";
+    box.hidden = !item;
+    measControls(item, isEdge);
+    if (!item) return;
+    $("dg-meas-title").textContent = `Measured data at ${isEdge ? "this tube" : esc(item.label)}`;
+    const list = measOf(item);
+    $("dg-mlist").innerHTML = list.length ? list.map((m) => `<div class="mi"><div><b>${esc(m.name)}</b> <small>${MKINDS[m.kind].label}</small><br><small>${measSummary(m)}</small></div>
+      <span style="display:flex;gap:6px">${m.kind === "curve" ? `<button type="button" class="small" data-muse="${m.id}">${item.userTF && item.userTF.fromMeas === m.id ? "Stop using in the probe" : "Use in place of the model"}</button>` : ""}<button type="button" class="small" data-mrm="${m.id}">Remove</button></span></div>`).join("")
+      : `<p class="delta">No measured data here yet. Add a file below; STREAM compares it with the simulation at this point.</p>`;
+    const out = $("dg-mout"); out.innerHTML = "";
+    // efficiency and penetration curves, grouped by the kind of diameter
+    ["particle", "aerodynamic"].forEach((xt) => {
+      const cs = list.filter((m) => m.kind === "curve" && m.xType === xt); if (!cs.length) return;
+      const wrap = document.createElement("div"); out.appendChild(wrap);
+      const series = [], rows = [], notes = [];
+      let yLabel = "Fraction";
+      cs.forEach((m, i) => {
+        const col = M_COLORS[i % M_COLORS.length], mod = curveModel(m, item);
+        series.push({ name: `${m.aerosol.name}: measured`, x: m.x, y: m.y, color: col, width: 1.25, markers: m.x.length <= 60, at: (v) => interpLogX(m.x, m.y, v) });
+        if (mod.msg) { notes.push(mod.msg); return; }
+        yLabel = mod.yLabel || yLabel;
+        const ord = mod.x.map((v, k) => k).sort((a, b) => mod.x[a] - mod.x[b]), mx = ord.map((k) => mod.x[k]), my = ord.map((k) => mod.y[k]);
+        const lo = m.x[0] / 3, hi = m.x[m.x.length - 1] * 3, keep = mx.map((v, k) => v >= lo && v <= hi);
+        series.push({ name: `${m.aerosol.name}: model`, x: mx.filter((v, k) => keep[k]), y: my.filter((v, k) => keep[k]), color: col, dash: true, at: (v) => interpLogX(mx, my, v) });
+        const diffs = m.x.map((v, k) => interpLogX(mx, my, v) - m.y[k]).filter(isFinite);
+        const mad = diffs.length ? diffs.reduce((a, b) => a + Math.abs(b), 0) / diffs.length : NaN;
+        const d50m = d50(m.x, m.y), d50s = d50(mx.filter((v) => v >= m.x[0] && v <= m.x[m.x.length - 1]).length ? mx : mx, my);
+        rows.push(stat(`${esc(m.aerosol.name)}: 50% point`, `${isFinite(d50m) ? fmtD(d50m) : "—"} measured`, `model ${isFinite(d50s) ? fmtD(d50s) : "—"}${isFinite(d50m) && isFinite(d50s) ? ` (${d50s > d50m ? "+" : ""}${((d50s / d50m - 1) * 100).toFixed(0)}%)` : ""}`)
+          + stat(`${esc(m.aerosol.name)}: model − measured`, isFinite(mad) ? `${(mad * 100).toFixed(1)} pts` : "—", `mean absolute difference over ${diffs.length} points`));
+      });
+      if (!isEdge && item.type === "aps" && xt === "aerodynamic" && cs.length > 1) notes.push("STREAM's APS efficiency against aerodynamic diameter does not depend on the particles, so every test aerosol gets the same model curve. Differences between your measured curves show what the model leaves out, such as particle shape or how well the particles are detected optically.");
+      if (xt === "aerodynamic") notes.push("Model curves are converted to aerodynamic diameter for each test aerosol (Stokes regime, slip correction at the setup temperature and 1 atm).");
+      notes.push("Each model curve uses the test aerosol's density, shape and refractive index, dry, with this block's settings and the Truth models.");
+      wrap.innerHTML = `<h4>Efficiency or penetration against ${xt === "aerodynamic" ? "aerodynamic" : "particle"} diameter</h4><div class="legend"></div><div class="chart"></div><div class="dg-pstats">${rows.join("")}</div><ul class="dg-tfnotes">${notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+      UI.legend(wrap.querySelector(".legend"), series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "" })));
+      const xs = cs.flatMap((m) => m.x), xmin = Math.max(1, Math.min(...xs) / 2), xmax = Math.min(40000, Math.max(...xs) * 2);
+      const ticks = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000, 30000].filter((t) => t >= xmin && t <= xmax);
+      const ymax = Math.max(1.05, ...cs.flatMap((m) => m.y).filter(isFinite).map((v) => v * 1.05));
+      UI.drawChart(wrap.querySelector(".chart"), { label: `Measured and modelled ${yLabel.toLowerCase()}`,
+        x: { domain: [xmin, xmax], log: true, ticks: ticks.length >= 2 ? ticks : [xmin, xmax], title: `${xt === "aerodynamic" ? "Aerodynamic" : "Particle"} diameter (nm)`, fmt: fmtD },
+        y: { domain: [0, ymax], log: false, ticks: UI.niceTicks(0, Math.min(ymax, 1), 5), title: yLabel, fmtv: (v) => `${(v * 100).toFixed(0)}%` }, series });
+    });
+    // concentration and electrometer series
+    list.filter((m) => m.kind === "ts" || m.kind === "current").forEach((m, i) => {
+      const wrap = document.createElement("div"); out.appendChild(wrap);
+      const r = lastProbeR, sim = r ? (r.dma ? r.dma.N : r.Nhere) : NaN;
+      const N = m.kind === "current" ? m.y.map((I) => I / (1.602176634e-19 * m.q_lpm * 1000 / 60)) : m.y;
+      const ok = N.filter(isFinite), mean = ok.reduce((a, b) => a + b, 0) / (ok.length || 1);
+      const sd = Math.sqrt(ok.reduce((a, b) => a + (b - mean) * (b - mean), 0) / Math.max(1, ok.length - 1));
+      const mins = m.t[m.t.length - 1] > 600, tx = m.t.map((v) => mins ? v / 60 : v);
+      const series = [{ name: m.kind === "current" ? `${m.name} (from current)` : m.name, x: tx, y: N, color: M_COLORS[i % M_COLORS.length], width: 1.25, at: (v) => interpLin(tx, N, v) }];
+      if (isFinite(sim)) series.push({ name: "Simulated here (steady)", x: [tx[0], tx[tx.length - 1]], y: [sim, sim], color: "var(--ink-3)", dash: true, at: () => sim });
+      const ymax = Math.max(...ok, isFinite(sim) ? sim : 0) * 1.1 || 1;
+      const notes = [];
+      if (m.kind === "current") notes.push("Converted as N = I / (e · Q), assuming every particle carries one elementary charge. That holds after a DMA; for a neutralized or uncharged aerosol most particles carry no charge and are not seen.");
+      if (r && r.dma) notes.push("A DMA is upstream, so the simulated value is for the probe's DMA voltage. Move the voltage slider in the probe to match the measurement.");
+      if (!isFinite(sim)) notes.push("Connect this point to an aerosol source to compare with the simulation.");
+      wrap.innerHTML = `<h4>${esc(m.name)}: number concentration over time</h4><div class="legend"></div><div class="chart"></div><div class="dg-pstats">${
+        stat("Measured mean", `${fmtN(mean)} cm⁻³`, `variation ${mean > 0 ? Math.round(sd / mean * 100) : 0}% (1σ) over ${fmtDur(m.t[m.t.length - 1])}`)
+        + stat("Simulated ÷ measured", isFinite(sim) && mean > 0 ? (sim / mean).toFixed(2) : "—", isFinite(sim) ? `${fmtN(sim)} cm⁻³ simulated here` : "")}</div><ul class="dg-tfnotes">${notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+      UI.legend(wrap.querySelector(".legend"), series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "" })));
+      UI.drawChart(wrap.querySelector(".chart"), { label: "Number concentration over time",
+        x: { domain: [tx[0], Math.max(tx[tx.length - 1], tx[0] + 1e-9)], log: false, ticks: UI.niceTicks(tx[0], tx[tx.length - 1], 6), title: mins ? "Time from the first record (min)" : "Time from the first record (s)", fmt: (v) => v.toFixed(v < 10 ? 1 : 0) },
+        y: { domain: [0, ymax], log: false, ticks: UI.niceTicks(0, ymax, 5), title: "Number concentration (cm⁻³)", fmtv: fmtN }, series });
+    });
+    // raw channel counts
+    list.filter((m) => m.kind === "chan").forEach((m, i) => {
+      const wrap = document.createElement("div"); out.appendChild(wrap);
+      const lr = UI.getLastRun(), o = lr && lr.r.ops ? lr.r.ops.find((q) => q.name === item.label) : null;
+      const sim = o ? Array.from(o.mean || o.counts) : null;
+      const ch = m.y.map((v, k) => k + 1), series = [{ name: `${m.name}: measured`, x: ch, y: m.y, color: M_COLORS[i % M_COLORS.length], width: 1.25, markers: m.y.length <= 120, at: (v) => m.y[Math.round(v) - 1] }];
+      const notes = [];
+      if (sim) series.push({ name: "Simulated, mean counts", x: sim.map((v, k) => k + 1), y: sim, color: "var(--ink-3)", dash: true, at: (v) => sim[Math.round(v) - 1] });
+      else notes.push("Apply the diagram to the setup so the simulation includes this instrument, then its simulated counts per channel appear here.");
+      if (sim && sim.length !== m.y.length) notes.push(`The file has ${m.y.length} channels and the simulated instrument ${sim.length}. Check the channel count (and merge setting) on this block.`);
+      const tm = m.y.reduce((a, b) => a + (b || 0), 0), ts = sim ? sim.reduce((a, b) => a + (b || 0), 0) : NaN;
+      const pos = m.y.concat(sim || []).filter((v) => v > 0), ymax = Math.max(...pos, 1) * 2, ymin = Math.max(Math.min(...pos, ymax) / 2, 0.1);
+      const dec = []; for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) dec.push(Math.pow(10, e));
+      wrap.innerHTML = `<h4>${esc(m.name)}: counts per channel</h4><div class="legend"></div><div class="chart"></div><div class="dg-pstats">${
+        stat("Total counts", `${Math.round(tm).toLocaleString()} measured`, sim ? `${Math.round(ts).toLocaleString()} simulated` : "")
+        + stat("Simulated ÷ measured", sim && tm > 0 ? (ts / tm).toFixed(2) : "—", "all channels")}</div><ul class="dg-tfnotes">${notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+      UI.legend(wrap.querySelector(".legend"), series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "" })));
+      UI.drawChart(wrap.querySelector(".chart"), { label: "Counts per channel",
+        x: { domain: [0.5, Math.max(m.y.length, sim ? sim.length : 0) + 0.5], log: false, ticks: UI.niceTicks(1, Math.max(m.y.length, 2), 6), title: "Channel", fmt: (v) => String(Math.round(v)) },
+        y: { domain: [ymin, ymax], log: true, ticks: dec.length >= 2 ? dec : [ymin, ymax], title: "Counts", fmtv: fmtN }, series });
+    });
+  }
+  function interpLin(X, Y, v) { if (!(v >= X[0] && v <= X[X.length - 1])) return NaN; let i = 1; while (i < X.length - 1 && X[i] < v) i++; const f = X[i] === X[i - 1] ? 0 : (v - X[i - 1]) / (X[i] - X[i - 1]); return Y[i - 1] + f * (Y[i] - Y[i - 1]); }
+
+  // ------------------------------------------------------------ start a new setup
+  let undoGraph = null, newTimer = null;
+  $("dg-new").addEventListener("click", () => {
+    const b = $("dg-new"), reset = () => { b.dataset.confirm = ""; b.dataset.mode = ""; b.textContent = "Start a new setup"; };
+    clearTimeout(newTimer);
+    if (b.dataset.mode === "undo" && undoGraph) {
+      const u = undoGraph; undoGraph = null; reset();
+      st.templateKey = u.templateKey; st.image = u.image; $("dg-image-box").hidden = !st.image; $("dg-trace-wrap").hidden = !st.image;
+      loadGraph(u.graph, u.source, null, false);
+      $("dg-applymsg").textContent = u.applied ? "Previous diagram restored." : "Previous diagram restored. Apply to update the simulation."; $("dg-applymsg").className = "formmsg";
+      st.dirty = !u.applied;
+      return;
+    }
+    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Confirm: clear the diagram"; newTimer = setTimeout(reset, 6000); return; }
+    undoGraph = { graph: st.graph, source: st.source, templateKey: st.templateKey, image: st.image, applied: !st.dirty };
+    st.templateKey = null; st.image = null; imageBlob = null; $("dg-image-box").hidden = true; $("dg-trace-wrap").hidden = true;
+    loadGraph({ nodes: [mk("source", null, 110, 210)], edges: [] }, "New setup", null, false);
+    st.dirty = true;
+    $("dg-applymsg").textContent = "New setup: add components with Add, connect them by dragging from a block's dot, then Apply to setup."; $("dg-applymsg").className = "formmsg";
+    b.dataset.confirm = ""; b.dataset.mode = "undo"; b.textContent = "Undo: bring back the previous diagram";
+    newTimer = setTimeout(() => { if (b.dataset.mode === "undo") { undoGraph = null; reset(); } }, 20000);
+  });
 
   // ------------------------------------------------------------ start
   st.templateKey = "smps";
