@@ -159,11 +159,12 @@
   // (full azimuth, unpolarized light), sets the channel thresholds from calibration particles of the
   // channel-edge sizes, and sorts particles of the aerosol's own refractive index into those channels.
   const OPS = [
-    { id: "dmt-uhsas", maker: "Droplet Measurement Technologies", model: "UHSAS", status: "current", wl_nm: 1054, angles: "33-75.2, 104.8-147", cal_n: 1.572,
-      dmin_nm: 60, dmax_nm: 1000, channels: 99, sig: 0.06, flow_lpm: 0.05, sample_s: 10, max_rate: 3000, assumed: ["cal_n", "sig", "flow_lpm"],
-      notes: "Intracavity Nd:YLF laser at about 1054 nm. Mangin mirror pair collects 33–147°, minus the 75.2–104.8° opening. Up to 100 bins. Count rate to 3000 particles/s. Sample flow assumed 50 cm³/min; set your own.",
+    { id: "dmt-uhsas", maker: "Droplet Measurement Technologies", model: "UHSAS", status: "current", wl_nm: 1054, angles: "33-75.2, 104.8-147", cal_n: 1.574,
+      dmin_nm: 60, dmax_nm: 1000, channels: 99, sig: 0.06, flow_lpm: 0.05, sample_s: 10, max_rate: 3000, assumed: ["sig", "flow_lpm"],
+      notes: "Intracavity Nd:YLF laser at about 1054 nm. Mangin mirror pair collects 33–147°, minus the 75.2–104.8° opening; the real optics do not cover the full circumference, which STREAM (like Lewis et al.'s digital UHSAS) assumes. PSL index 1.574 at 1054 nm (Miles et al. 2010). 99 bins, 60–1000 nm; above 1000 nm the response stops being monotonic. Count rate to 3000 particles/s. Sample flow assumed 50 cm³/min; set your own. STREAM reproduces the published digital UHSAS (Lewis et al. 2026), including the spurious modes near 600 and 850–930 nm for particles with a lower index than PSL.",
       sources: [{ t: "DMT UHSAS operator manual (DOC-0210 Rev E), optical block", u: "https://manualshive.com/ru/manual/droplet/uhsas/2532829?page=14" },
-        { t: "Kupc et al. (2018), AMT 11, 369", u: "https://doi.org/10.5194/amt-11-369-2018" }, { t: "ARM UHSAS handbook (DOE/SC-ARM-TR-250)", u: "https://www.arm.gov/publications/tech_reports/handbooks/doe-sc-arm-tr-250.pdf" }] },
+        { t: "Kupc et al. (2018), AMT 11, 369", u: "https://doi.org/10.5194/amt-11-369-2018" },
+        { t: "Lewis, Gasparik & Uin (2026), The impact of optical measurement techniques on measured aerosol particle size distributions, AS&T 60, 784–796", u: "https://doi.org/10.1080/02786826.2025.2609928" }, { t: "ARM UHSAS handbook (DOE/SC-ARM-TR-250)", u: "https://www.arm.gov/publications/tech_reports/handbooks/doe-sc-arm-tr-250.pdf" }] },
     { id: "handix-pops", maker: "Handix Scientific", model: "POPS", status: "current", wl_nm: 405, angles: "38-142", cal_n: 1.615,
       dmin_nm: 140, dmax_nm: 3000, channels: 32, sig: 0.07, flow_lpm: 0.18, sample_s: 10, assumed: ["cal_n"],
       notes: "Portable (formerly Printed) Optical Particle Spectrometer, developed at NOAA CSL. 405 nm diode laser; spherical mirror collects 38–142°. Nominal flow 3 cm³/s (1–5 cm³/s). Pulse-height spread about 7% at 510 nm PSL. Mie resonances above about 600 nm make sizing sensitive to refractive index.",

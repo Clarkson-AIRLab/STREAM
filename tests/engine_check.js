@@ -69,3 +69,16 @@ console.log("OK");
   if (worst > 1e-4) { console.error("FAIL: UHSAS cross sections"); process.exit(1); }
 }
 console.log("OK");
+
+// Digital UHSAS of Lewis, Gasparik & Uin (2026, AS&T 60, 784): geometric diameters with partial
+// scattering cross section 1.05e6 nm² (optical diameter 900 nm, PSL index 1.574), their Fig. 5 and 7
+{
+  const inst = { key: "uhsas-lewis", wl: [[1054e-9, 1]], ranges: [[33, 75.2], [104.8, 147]] };
+  const sig = (D, m) => S.opticalSignal(inst, D * 1e-9, m, 0) * 1e18;
+  const Dfor = (s, m) => { let lo = 700, hi = 1400; for (let k = 0; k < 60; k++) { const md = 0.5 * (lo + hi); if (sig(md, m) < s) lo = md; else hi = md; } return 0.5 * (lo + hi); };
+  const ref = [[1.40, 1264], [1.45, 1111], [1.50, 988]];
+  let worst = 0; ref.forEach(([m, D]) => { worst = Math.max(worst, Math.abs(Dfor(1.05e6, m) - D)); });
+  console.log(`Lewis et al. (2026) digital UHSAS, geometric diameters at 1.05e6 nm²: largest difference ${worst.toFixed(1)} nm`);
+  if (worst > 3) { console.error("FAIL: digital UHSAS diameters"); process.exit(1); }
+}
+console.log("OK");
