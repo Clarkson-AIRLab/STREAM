@@ -28,6 +28,13 @@ async def main():
             if w == 1440:
                 await pg.click('#rtabs [data-rtab="cmp"]'); await pg.wait_for_timeout(200)
                 check("Compare tab shows the comparison", await pg.is_visible("#cmpcard") and not await pg.is_visible("#sumcard"))
+                await pg.click('#rtabs [data-rtab="cmp"]'); await pg.wait_for_timeout(300)
+                sc = await pg.locator("#cmpScatter svg").bounding_box()
+                check("compare charts get the whole results row", sc and sc["height"] >= 180 and not await pg.is_visible("#c1card"), str(sc))
+                await pg.click("#cmpRatio svg"); await pg.wait_for_timeout(300)
+                bb = await pg.locator("#chartBig svg").bounding_box()
+                check("clicking a chart opens it large", await pg.is_visible("#chartDlg") and bb and bb["width"] > 1000, str(bb))
+                await pg.click("#chartClose")
                 await pg.click('#rtabs [data-rtab="sum"]')
                 await pg.click('#lg1 [data-inv="A"]'); await pg.wait_for_timeout(200)
                 txt = await pg.inner_text("#invDlg")

@@ -139,10 +139,18 @@ body.compact [data-detail] { display: none !important; }
 .lginv:hover, .lginv:focus-visible { color: var(--accent); outline: none; }
 button.lnk { all: unset; cursor: pointer; border-bottom: 1px dotted var(--ink-3); }
 button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
-.inv-dlg { max-width: 820px; width: calc(100% - 32px); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 20px; }
+.inv-dlg { max-width: none; width: min(60rem, calc(100% - 2rem)); max-height: 90vh; overflow: auto; border: 1px solid var(--rule); border-radius: 10px; padding: 16px 20px; }
 .inv-dlg::backdrop { background: rgba(0,0,0,.35); }
 .inv-dlg td.diff { background: var(--warn-soft); }
 .inv-dlg td small { color: var(--ink-3); display: block; }
+.inv-dlg table { table-layout: fixed; width: 100%; } .inv-dlg th:first-child, .inv-dlg td:first-child { width: 34%; }
+.chart-dlg { width: min(110rem, calc(100% - 2rem)); max-width: none; height: min(60rem, calc(100% - 2rem)); max-height: none; border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.25rem; }
+.chart-dlg[open] { display: flex; flex-direction: column; gap: 0.4rem; }
+.chart-dlg::backdrop { background: rgba(0,0,0,.35); }
+.chart-dlg .chart { flex: 1 1 0; min-height: 0; }
+.chart-dlg .chart > svg { display: block; width: 100%; height: 100%; }
+.chart > svg { cursor: zoom-in; }
+.chart-dlg .chart > svg { cursor: crosshair; }
 /* one-screen workspace (compact view, laptop-sized windows and up): diagram and its panel on top,
    results below, each part scrolling inside its own box */
 @media (min-width: 1000px) and (min-height: 560px) {
@@ -206,8 +214,23 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact [data-rpanel] { grid-area: panel; min-height: 0; overflow: auto; }
   body.compact [data-rpanel]:not(.on) { display: none; }
   body.compact [data-rpanel] .chart { height: 240px; }
-  body.compact #cmpcard .fitcharts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  body.compact #cmpcard .fitcharts .chart { height: 200px; }
+  /* Compare instruments takes the whole results row: two charts side by side, the numbers on the right */
+  body.compact #results.cmpmode #c1card { display: none !important; }
+  body.compact .ws:has(#results.cmpmode) { grid-template-rows: minmax(0, 36fr) auto minmax(0, 64fr); }
+  body.compact #results.cmpmode #cmpcard.on { grid-column: 1 / -1; grid-row: 2; display: grid; overflow: hidden;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(20rem, 0.75fr); grid-template-rows: auto auto auto minmax(0, 1fr); gap: 0.3rem 1rem; }
+  body.compact #results.cmpmode #cmpcard > .sec-head { grid-column: 1 / 3; grid-row: 1; margin: 0; }
+  body.compact #results.cmpmode #cmpcard > .cmpbar { grid-column: 1 / 3; grid-row: 2; }
+  body.compact #results.cmpmode #cmpcard > #cmpMsg { grid-column: 1 / 3; grid-row: 3; margin: 0; }
+  body.compact #results.cmpmode #cmpcard > .fitcharts { display: contents; }
+  body.compact #results.cmpmode #cmpcard > .fitcharts > div { grid-row: 4; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  body.compact #results.cmpmode #cmpcard > .fitcharts > div:first-child { grid-column: 1; }
+  body.compact #results.cmpmode #cmpcard > .fitcharts > div:last-child { grid-column: 2; }
+  body.compact #results.cmpmode #cmpcard .cmph { margin: 0.2rem 0; }
+  body.compact #results.cmpmode #cmpcard .fitcharts .chart { flex: 1 1 0; min-height: 0; height: auto; }
+  body.compact #results.cmpmode #cmpcard > .tblwrap { grid-column: 3; grid-row: 1 / 5; overflow: auto; min-height: 0; }
+  body.compact #results.cmpmode #cmpcard > .note { display: none; }
+  body.compact #cmpcard .cmpbar .fl { flex: 1 1 11rem; min-width: 0; }
 }
 body.compact .sec { padding-top: 18px; padding-bottom: 18px; }
 body.compact header.top .lede { display: none; }
@@ -341,6 +364,11 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <p class="delta" id="inv-intro"></p>
     <div class="tblwrap"><table class="ledger" id="invTable"></table></div>
     <div class="runbar"><a class="btn ghost" href="#models" id="invEdit">Change these in Models</a></div>
+  </dialog>
+<dialog class="chart-dlg" id="chartDlg" aria-labelledby="chart-h">
+    <div class="sec-head"><h2 id="chart-h">Chart</h2><button type="button" class="small" id="chartClose">Close</button></div>
+    <div class="legend" id="chartLg"></div>
+    <div class="chart" id="chartBig" data-fit="1"></div>
   </dialog>
 <!--DIAGRAM_HTML-->
   <section class="sec simbar" id="simbar" aria-label="Run the simulation">
@@ -834,6 +862,7 @@ window.STREAM_SITE = {
   }
   document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-inv]"); if (b) showInversion(b.dataset.inv, b.dataset.inst || "", b.dataset.name || ""); });
   $("invClose").addEventListener("click", () => $("invDlg").close());
+  $("chartClose").addEventListener("click", () => $("chartDlg").close());
   $("invEdit").addEventListener("click", () => $("invDlg").close());
   function renderLedger() {
     const t = $("ledger");
@@ -1036,7 +1065,7 @@ window.STREAM_SITE = {
   function drawChart(host, spec) {
     // in the one-screen workspace a chart takes the proportions of its box; elsewhere 560 × 300
     // drawn at the box's real size, in units of the page's text scale, so chart text matches the page text
-    const box = document.body.classList.contains("compact") && host.closest(".ws") ? host.getBoundingClientRect() : null;
+    const box = host.dataset.fit || (document.body.classList.contains("compact") && host.closest(".ws")) ? host.getBoundingClientRect() : null;
     const fit = box && box.width > 50 && box.height > 50, k = textScale();
     const H = fit ? Math.round(Math.max(180, box.height / k)) : 300;
     const W = fit ? Math.round(Math.max(380, box.width / k)) : 560;
@@ -1078,6 +1107,18 @@ window.STREAM_SITE = {
     };
     const leave = () => { tip.hidden = true; cross.setAttribute("opacity", "0"); };
     svg.addEventListener("pointermove", move); svg.addEventListener("pointerleave", leave);
+    host._spec = spec;
+    if (host.id !== "chartBig") { svg.setAttribute("aria-label", `${spec.label}. Click to enlarge.`); svg.addEventListener("click", () => openChart(host)); }
+  }
+  // click any chart: the same chart, large, in a dialog (hover still reads values)
+  function openChart(host) {
+    const wrap = host.parentElement, card = host.closest(".card"), h = (wrap && wrap.querySelector(":scope > h4, :scope > .cmph")) || (card && card.querySelector("h3"));
+    const lg = host.previousElementSibling && host.previousElementSibling.classList.contains("legend") ? host.previousElementSibling
+      : ((wrap && wrap.querySelector(":scope > .legend")) || (card && card.querySelector(".legend")));
+    $("chart-h").textContent = (h && h.textContent.trim()) || host._spec.label;
+    $("chartLg").innerHTML = lg ? lg.innerHTML : ""; $("chartLg").hidden = !lg;
+    const dlg = $("chartDlg"); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    requestAnimationFrame(() => drawChart($("chartBig"), host._spec));
   }
 
   function legend(el, items) {
@@ -1714,7 +1755,9 @@ window.STREAM_SITE = {
   function setRtab(k) {
     document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.rtab === k)));
     document.querySelectorAll("[data-rpanel]").forEach((c) => c.classList.toggle("on", c.dataset.rpanel === k));
+    $("results").classList.toggle("cmpmode", k === "cmp" && !!document.querySelector('#rtabs [data-rtab="cmp"]:not([hidden])'));
     try { localStorage.setItem("stream.rtab", k); } catch (e) { /* storage unavailable */ }
+    window.dispatchEvent(new Event("stream:layout")); // charts in a newly shown tab are redrawn at its size
   }
   document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => b.addEventListener("click", () => setRtab(b.dataset.rtab)));
   let savedTab = "sum"; try { savedTab = localStorage.getItem("stream.rtab") || "sum"; } catch (e) { savedTab = "sum"; }
