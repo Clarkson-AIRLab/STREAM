@@ -44,8 +44,12 @@
 .dg-side { display: grid; gap: 14px; }
 #dg-img { width: 100%; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
 #dg-inspector { display: grid; gap: 8px; }
-#dg-inspector .fld input[type=number] { width: 90px; }
-#dg-inspector .fld select, #dg-inspector .fld input[type=text] { width: 150px; }
+/* label on the left, the field fills the rest; sizes follow the text size, so nothing is cut off when the page scales up */
+#dg-inspector .fld { display: grid; grid-template-columns: minmax(6.5rem, 42%) minmax(0, 1fr); align-items: center; gap: 0.5rem; min-width: 0; }
+#dg-inspector .fld > label { min-width: 0; overflow-wrap: anywhere; }
+#dg-inspector .fld select, #dg-inspector .fld input[type=text], #dg-inspector .fld input[type=number] { width: 100%; min-width: 0; max-width: 18rem; box-sizing: border-box; justify-self: end; }
+#dg-inspector .fld input[type=number] { max-width: 9rem; }
+.dg-side { min-width: 0; overflow-x: hidden; }
 .dg-apply { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 12px; }
 .dg-saveform { border-top: 1px solid var(--rule-2); padding-top: 10px; }
 .dg-probe { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 12px; }

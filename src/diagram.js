@@ -448,9 +448,9 @@
   svg.addEventListener("pointerdown", (ev) => {
     const port = ev.target.closest("[data-port]"), portIn = ev.target.closest("[data-port-in]"), node = ev.target.closest("[data-node]");
     if (port || portIn) { ev.preventDefault(); const id = port ? port.dataset.port : portIn.dataset.portIn, n = st.graph.nodes.find((x) => x.id === id);
-      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; svg.setPointerCapture(ev.pointerId); return; }
+      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } return; }
     if (node) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === node.dataset.node); const pt = svgPt(ev);
-      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; svg.setPointerCapture(ev.pointerId); }
+      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } }
   });
   svg.addEventListener("pointermove", (ev) => {
     if (!drag) return; const pt = svgPt(ev);
@@ -461,13 +461,20 @@
       drag.n.x = Math.min(Math.max(pt.x - drag.dx, NW / 2), VW - NW / 2); drag.n.y = Math.min(Math.max(pt.y - drag.dy, NH / 2), VH - NH / 2); render();
     } else { const a = drag.from, ax = drag.into ? a.x - NW / 2 : a.x + NW / 2; drag.line.setAttribute("d", `M${ax},${a.y} L${pt.x},${pt.y}`); }
   });
+  let lastUp = 0;
   svg.addEventListener("pointerup", (ev) => {
-    if (!drag) return; const d = drag; drag = null;
+    if (!drag) return; const d = drag; drag = null; lastUp = Date.now();
+    try { svg.releasePointerCapture(ev.pointerId); } catch (e) { /* not captured */ }
     if (d.kind === "move") { if (!d.moved) { if (st.drawTube) tubeClick(d.n); else select({ kind: "node", id: d.n.id }); } else changed(false); return; }
     const target = nodeAt(svgPt(ev)); d.line.remove();
     if (target && target.id !== d.from.id) { if (d.into) connect(target.id, d.from.id); else connect(d.from.id, target.id); } else render();
   });
-  svg.addEventListener("click", (ev) => { if (ev.target === svg) { st.sel = null; render(); inspect(); scheduleProbe(); } });
+  // a click on empty canvas clears the selection. Safari sends the click that ends a block press to the canvas
+  // (it held the pointer capture), so a click right after a press, or one over a block, is not an empty-canvas click.
+  svg.addEventListener("click", (ev) => {
+    if (ev.target !== svg || Date.now() - lastUp < 350 || nodeAt(svgPt(ev))) return;
+    st.sel = null; render(); inspect(); scheduleProbe();
+  });
   // "Draw tubing": click the block a tube starts from, then the block it goes to
   function setTubeMode(on) {
     st.drawTube = on ? { from: null } : null;

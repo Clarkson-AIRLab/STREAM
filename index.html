@@ -99,6 +99,15 @@ input[type=number], input[type=text], select, textarea {
   border: 1px solid var(--rule); border-radius: 4px; padding: 0.31rem 0.38rem;
 }
 input[type=number] { width: 4.9rem; text-align: right; font-variant-numeric: tabular-nums; }
+/* the same controls in every browser: Safari and Chrome otherwise draw menus, number fields and checkboxes differently */
+select { -webkit-appearance: none; appearance: none; padding-right: 1.6em !important; line-height: 1.3;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237A8592' stroke-width='1.4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 0.55em center; background-size: 0.65em auto; text-overflow: ellipsis; }
+select::-ms-expand { display: none; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 1em; height: 1em; margin: 0 0.3em 0 0; vertical-align: -0.12em; }
+button, input, select, textarea { font-family: inherit; }
 input[type=text], textarea, select.wide { width: 100%; }
 textarea { min-height: 92px; resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -349,6 +358,7 @@ body.compact header.top .lede { display: none; }
 body:not(.compact) .compact-note { display: none; }
 .dg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
 .dg-bar select { max-width: 280px; }
+#dg-add { width: auto; min-width: 11rem; max-width: 18rem; }
 .dg-bar .delta { margin: 0; flex: 1 1 260px; }
 .dg-pop { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
 .fitcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
@@ -477,8 +487,12 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 .dg-side { display: grid; gap: 14px; }
 #dg-img { width: 100%; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
 #dg-inspector { display: grid; gap: 8px; }
-#dg-inspector .fld input[type=number] { width: 90px; }
-#dg-inspector .fld select, #dg-inspector .fld input[type=text] { width: 150px; }
+/* label on the left, the field fills the rest; sizes follow the text size, so nothing is cut off when the page scales up */
+#dg-inspector .fld { display: grid; grid-template-columns: minmax(6.5rem, 42%) minmax(0, 1fr); align-items: center; gap: 0.5rem; min-width: 0; }
+#dg-inspector .fld > label { min-width: 0; overflow-wrap: anywhere; }
+#dg-inspector .fld select, #dg-inspector .fld input[type=text], #dg-inspector .fld input[type=number] { width: 100%; min-width: 0; max-width: 18rem; box-sizing: border-box; justify-self: end; }
+#dg-inspector .fld input[type=number] { max-width: 9rem; }
+.dg-side { min-width: 0; overflow-x: hidden; }
 .dg-apply { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 12px; }
 .dg-saveform { border-top: 1px solid var(--rule-2); padding-top: 10px; }
 .dg-probe { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 12px; }
@@ -4843,9 +4857,9 @@ window.STREAM_SITE = {
   svg.addEventListener("pointerdown", (ev) => {
     const port = ev.target.closest("[data-port]"), portIn = ev.target.closest("[data-port-in]"), node = ev.target.closest("[data-node]");
     if (port || portIn) { ev.preventDefault(); const id = port ? port.dataset.port : portIn.dataset.portIn, n = st.graph.nodes.find((x) => x.id === id);
-      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; svg.setPointerCapture(ev.pointerId); return; }
+      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } return; }
     if (node) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === node.dataset.node); const pt = svgPt(ev);
-      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; svg.setPointerCapture(ev.pointerId); }
+      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } }
   });
   svg.addEventListener("pointermove", (ev) => {
     if (!drag) return; const pt = svgPt(ev);
@@ -4856,13 +4870,20 @@ window.STREAM_SITE = {
       drag.n.x = Math.min(Math.max(pt.x - drag.dx, NW / 2), VW - NW / 2); drag.n.y = Math.min(Math.max(pt.y - drag.dy, NH / 2), VH - NH / 2); render();
     } else { const a = drag.from, ax = drag.into ? a.x - NW / 2 : a.x + NW / 2; drag.line.setAttribute("d", `M${ax},${a.y} L${pt.x},${pt.y}`); }
   });
+  let lastUp = 0;
   svg.addEventListener("pointerup", (ev) => {
-    if (!drag) return; const d = drag; drag = null;
+    if (!drag) return; const d = drag; drag = null; lastUp = Date.now();
+    try { svg.releasePointerCapture(ev.pointerId); } catch (e) { /* not captured */ }
     if (d.kind === "move") { if (!d.moved) { if (st.drawTube) tubeClick(d.n); else select({ kind: "node", id: d.n.id }); } else changed(false); return; }
     const target = nodeAt(svgPt(ev)); d.line.remove();
     if (target && target.id !== d.from.id) { if (d.into) connect(target.id, d.from.id); else connect(d.from.id, target.id); } else render();
   });
-  svg.addEventListener("click", (ev) => { if (ev.target === svg) { st.sel = null; render(); inspect(); scheduleProbe(); } });
+  // a click on empty canvas clears the selection. Safari sends the click that ends a block press to the canvas
+  // (it held the pointer capture), so a click right after a press, or one over a block, is not an empty-canvas click.
+  svg.addEventListener("click", (ev) => {
+    if (ev.target !== svg || Date.now() - lastUp < 350 || nodeAt(svgPt(ev))) return;
+    st.sel = null; render(); inspect(); scheduleProbe();
+  });
   // "Draw tubing": click the block a tube starts from, then the block it goes to
   function setTubeMode(on) {
     st.drawTube = on ? { from: null } : null;
