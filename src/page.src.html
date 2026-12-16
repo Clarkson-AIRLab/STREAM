@@ -225,6 +225,9 @@ body.dg-pending #run { box-shadow: 0 0 0 3px var(--warn-soft), 0 0 0 4px var(--w
 .tour-ring { position: fixed; z-index: 80; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 9999px rgba(10,20,30,.28); pointer-events: none; transition: all .2s; }
 .tour-pop { position: fixed; z-index: 81; width: min(21rem, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 0.9rem 1rem; box-shadow: 0 12px 32px rgba(0,0,0,.2); font-size: 0.88rem; }
 .tour-pop p { margin: 0.35rem 0 0.6rem; color: var(--ink-2); }
+.lgitem { display: inline-flex; align-items: center; gap: 4px; }
+.lgitem input.lgchk { margin: 0; cursor: pointer; }
+.lgitem:has(input.lgchk:not(:checked)) > :not(input) { opacity: 0.45; text-decoration: line-through; }
 .lginv { all: unset; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border-bottom: 1px dotted var(--ink-3); }
 .lginv:hover, .lginv:focus-visible { color: var(--accent); outline: none; }
 button.lnk { all: unset; cursor: pointer; border-bottom: 1px dotted var(--ink-3); }
@@ -310,7 +313,8 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact .split-chart { right: -11px; }
   body.compact #diagram { position: relative; }
   body.compact #diagram > .dg-work { position: relative; }
-  body.compact #c1card .legend { font-size: 0.72rem; }
+  body.compact #c1card .legend { font-size: 0.72rem; line-height: 1.3; max-height: 5.4em; overflow-y: auto; align-items: center; }
+  body.compact #c1card .legend .lgchk { width: 0.95em; height: 0.95em; }
   body.compact #c1card > .chk { font-size: 0.74rem; }
 
   body.compact .ws .chart > svg { display: block; height: 100%; width: auto; max-width: 100%; margin: 0 auto; }
@@ -1323,7 +1327,9 @@ window.STREAM_SITE = {
     g += `<text transform="translate(11 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">${spec.y.title}</text>`;
     (spec.bands || []).forEach((b) => { g += `<rect x="${sx(b[0])}" y="${m.t}" width="${Math.max(0, sx(b[1]) - sx(b[0]))}" height="${ph}" fill="var(--rule-2)" opacity="0.7"/>`; });
     const clipY = (v) => Math.min(Math.max(v, y0), y1);
-    spec.series.forEach((s) => {
+    // curves switched off with the checkboxes in the legend are left out (the enlarged copy follows its chart)
+    const off = hiddenSeries[host._src || host.id] || new Set(), shown = spec.series.filter((s) => !off.has(s.name));
+    shown.forEach((s) => {
       const pts = s.x.map((xv, i) => [xv, s.y[i]]).filter(([xv]) => xv >= x0 && xv <= x1);
       if (!pts.length) return;
       const path = pts.map(([xv, yv], i) => `${i ? "L" : "M"}${sx(xv).toFixed(1)},${sy(clipY(yv)).toFixed(1)}`).join("");
@@ -1340,7 +1346,7 @@ window.STREAM_SITE = {
       if (px < m.l || px > m.l + pw) { leave(); return; }
       const xv = invx(px);
       cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", "0.6");
-      tip.innerHTML = `<b>${spec.x.fmt(xv)}</b><br>` + spec.series.filter((s) => s.tip !== false).map((s) => `<span class="sw" style="background:${s.color}"></span>${s.name}: ${spec.y.fmtv(s.at ? s.at(xv) : 0)}`).join("<br>");
+      tip.innerHTML = `<b>${spec.x.fmt(xv)}</b><br>` + shown.filter((s) => s.tip !== false).map((s) => `<span class="sw" style="background:${s.color}"></span>${s.name}: ${spec.y.fmtv(s.at ? s.at(xv) : 0)}`).join("<br>");
       tip.hidden = false;
       const hr = host.getBoundingClientRect(); let left = ev.clientX - hr.left + 12;
       if (left + tip.offsetWidth > hr.width) left = ev.clientX - hr.left - tip.offsetWidth - 12;
@@ -1365,15 +1371,31 @@ window.STREAM_SITE = {
     const lg = host.previousElementSibling && host.previousElementSibling.classList.contains("legend") ? host.previousElementSibling
       : ((wrap && wrap.querySelector(":scope > .legend")) || (card && card.querySelector(".legend")));
     $("chart-h").textContent = (h && h.textContent.trim()) || host._spec.label;
-    $("chartLg").innerHTML = lg ? lg.innerHTML : ""; $("chartLg").hidden = !lg;
+    $("chartLg").innerHTML = lg ? lg.innerHTML : ""; $("chartLg").hidden = !lg; $("chartBig")._src = host.id;
     const dlg = $("chartDlg"); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
     requestAnimationFrame(() => drawChart($("chartBig"), host._spec));
   }
 
-  function legend(el, items) {
-    el.innerHTML = items.map((i) => { const body = `<i class="${i.cls || ""}" style="${i.cls === "fill" ? "background:" : "border-color:"}${i.color}"></i>${i.name}`;
+  // legend items with `keys` (series names) get a checkbox that shows or hides those curves on the chart `chart`
+  const hiddenSeries = {};
+  function legend(el, items, chart) {
+    const off = (chart && hiddenSeries[chart]) || new Set();
+    el.innerHTML = items.map((i) => { const body0 = `<i class="${i.cls || ""}" style="${i.cls === "fill" ? "background:" : "border-color:"}${i.color}"></i>${i.name}`;
+      const ck = chart && i.keys ? `<input type="checkbox" class="lgchk" data-chart="${chart}" data-keys="${esc(i.keys.join("|"))}" ${i.keys.every((k) => off.has(k)) ? "" : "checked"} aria-label="Show ${esc(i.name)}" title="Show or hide this curve">` : "";
+      const body = body0;
+      if (ck) return `<span class="lgitem">${ck}${i.inv ? `<button type="button" class="lginv" data-inv="${i.inv}" data-inst="${i.inst || ""}" data-name="${esc(i.insts || "")}" title="What inversion ${i.inv} assumes">${body}</button>` : `<span>${body}</span>`}</span>`;
       return i.inv ? `<button type="button" class="lginv" data-inv="${i.inv}" data-inst="${i.inst || ""}" data-name="${esc(i.insts || "")}" title="What inversion ${i.inv} assumes">${body}</button>` : `<span>${body}</span>`; }).join("");
   }
+
+  document.addEventListener("change", (ev) => {
+    const c = ev.target.closest && ev.target.closest("input.lgchk"); if (!c) return;
+    const id = c.dataset.chart, set = hiddenSeries[id] = hiddenSeries[id] || new Set();
+    c.dataset.keys.split("|").forEach((k) => (c.checked ? set.delete(k) : set.add(k)));
+    // keep the chart's own legend and the enlarged copy's legend in step
+    document.querySelectorAll(`input.lgchk[data-chart="${id}"]`).forEach((o) => { if (o.dataset.keys === c.dataset.keys) o.checked = c.checked; });
+    const host = $(id); if (host && host._spec) drawChart(host, host._spec);
+    const big = $("chartBig"); if (big && big._src === id && $("chartDlg").open && host && host._spec) drawChart(big, host._spec);
+  });
 
   // ------------------------------------------------------------ compare two instruments
   const cmpPref = { a: null, b: null };
@@ -1507,12 +1529,15 @@ window.STREAM_SITE = {
     // what A and B assume, in words: "same models as Truth" or how many models differ
     const how = (c) => { const k = Object.keys(state.cfg.truth).filter((m) => state.cfg[c][m] !== state.cfg.truth[m]).length; return k ? `${k} simpler model${k === 1 ? "" : "s"}` : "same models as Truth"; };
     const hA = how("A"), hB = how("B");
-    const lg0 = [{ name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { inv: "A", inst: "smps", name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", inst: "smps", name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
+    const lg0 = [{ keys: ["Truth"], name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { keys: ["SMPS A"], inv: "A", inst: "smps", name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: ["SMPS B"], inv: "B", inst: "smps", name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
     const lg = smpsOff ? lg0.slice(0, 1) : lg0;
-    if (ref) lg.push({ name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
-    if (opsR.length) lg.push({ inv: "A", inst: "ops", insts: opsR.map((o) => o.name).join(", "), name: `${opsR.map((o) => o.name).join(", ")}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", inst: "ops", insts: opsR.map((o) => o.name).join(", "), name: `${opsR.map((o) => o.name).join(", ")}: inversion B (${hB})`, color: "var(--s-b)" });
-    if (aps) lg.push({ inv: "A", inst: "aps", name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { inv: "B", inst: "aps", name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
-    legend($("lg1"), lg);
+    if (ref) lg.push({ keys: ["Reference"], name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
+    // one entry per optical instrument and inversion, so each curve can be switched off on its own
+    opsR.forEach((o) => lg.push({ keys: [`${o.name} A`], inv: "A", inst: "ops", insts: o.name, name: `${o.name}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: [`${o.name} B`], inv: "B", inst: "ops", insts: o.name, name: `${o.name}: inversion B (${hB})`, color: "var(--s-b)" }));
+    if (aps) lg.push({ keys: ["APS A"], inv: "A", inst: "aps", name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: ["APS B"], inv: "B", inst: "aps", name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
+    // what A and B assume is said once, on the first A and the first B entry, to keep the legend short
+    const said = {}; lg.forEach((i) => { if (!i.inv) return; if (said[i.inv]) i.name = i.name.replace(/ \((?:\d+ simpler models?|same models as Truth)\)$/, ""); said[i.inv] = true; });
+    legend($("lg1"), lg, "c1");
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
     const series = [
       { name: "Truth", x: dnm, y: truthLog, color: "var(--s-truth)", area: true, width: 1.5, at: (v) => interpLog(dnm, truthLog, v) },
