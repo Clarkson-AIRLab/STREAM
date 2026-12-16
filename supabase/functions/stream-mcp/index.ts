@@ -193,6 +193,14 @@ const aerosolSchema = {
     rh_source: { type: "number", description: "relative humidity at the source, % or fraction" },
   },
 };
+const dataItems = { type: "array", minItems: 1, items: { type: "object", required: ["instrument"], properties: {
+  instrument: { type: "string", description: "instrument name in the setup (see describe_setup), e.g. 'SMPS', 'UHSAS', 'APS'" },
+  diameter_nm: { type: "array", items: { type: "number" }, description: "bin midpoints" },
+  lower_nm: { type: "array", items: { type: "number" } }, upper_nm: { type: "array", items: { type: "number" } },
+  values: { type: "array", items: { type: "number" } },
+  values_are: { type: "string", enum: ["dNdlogDp", "dNdlnDp", "number_per_bin"], default: "dNdlogDp" },
+  diameter_unit: { type: "string", enum: ["nm", "um"], default: "nm" } } } };
+const PUBLISH_TEXT = "Publishing makes it visible to every STREAM user under a CC BY 4.0 license credited to the user; editors review it. Only publish when the user explicitly asks.";
 const setupArg = { type: "string", description: "A template id from list_setups (e.g. 'smps', 'smps-optical', 'ambient') or the id or exact name of a saved setup." };
 
 const TOOLS: Any[] = [
@@ -221,21 +229,17 @@ const TOOLS: Any[] = [
     annotations: { readOnlyHint: true } },
   { name: "fit_data", title: "Fit aerosol properties to measured data",
     description: "Find the size distribution (1–3 lognormal modes) and particle properties that best explain measured size distributions from the instruments in a setup, all at once. Give each instrument's data as it reports it (its own diameter, dN/dlogDp). Returns best values with ±1σ ranges, which properties the data cannot pin down, and how well each instrument is matched. Takes up to about 90 s.",
-    inputSchema: { type: "object", required: ["setup", "data"], properties: {
+    inputSchema: { type: "object", required: ["setup"], properties: {
       setup: setupArg,
-      data: { type: "array", minItems: 1, items: { type: "object", required: ["instrument"], properties: {
-        instrument: { type: "string", description: "instrument name in the setup (see describe_setup), e.g. 'SMPS', 'UHSAS', 'APS'" },
-        diameter_nm: { type: "array", items: { type: "number" }, description: "bin midpoints" },
-        lower_nm: { type: "array", items: { type: "number" } }, upper_nm: { type: "array", items: { type: "number" } },
-        values: { type: "array", items: { type: "number" } },
-        values_are: { type: "string", enum: ["dNdlogDp", "dNdlnDp", "number_per_bin"], default: "dNdlogDp" },
-        diameter_unit: { type: "string", enum: ["nm", "um"], default: "nm" } } } },
+      data: Object.assign({}, dataItems, { description: "measured data per instrument; or give dataset instead" }),
+      dataset: { type: "string", description: "id or name of a saved dataset (see list_library with kind 'dataset') to fit instead of data" },
       fit: { type: "array", items: { type: "string", enum: Object.keys(PROP_KEYS) }, description: "properties to fit; the size distribution is always fitted" },
       start: aerosolSchema, max_modes: { type: "integer", default: 3, minimum: 1, maximum: 3 } } },
     annotations: { readOnlyHint: true } },
   { name: "list_library", title: "List library entries",
-    description: "List entries in the STREAM model library (instrument responses, penetration curves, measured efficiency data) that you can see, newest first.",
-    inputSchema: { type: "object", properties: { search: { type: "string" }, limit: { type: "integer", default: 30, maximum: 200 } } }, annotations: { readOnlyHint: true } },
+    description: "List entries in the STREAM library that you can see, newest first: measured curves and model parameters (usable as models), and saved measured datasets (for fitting). Shows which are the user's own and whether each is private or public.",
+    inputSchema: { type: "object", properties: { search: { type: "string" }, kind: { type: "string", enum: ["data", "charging", "dataset", "proposal"] }, mine_only: { type: "boolean", default: false },
+      limit: { type: "integer", default: 30, maximum: 200 } } }, annotations: { readOnlyHint: true } },
   { name: "get_library_entry", title: "Get a library entry",
     description: "Get one library entry with its data.", inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } }, annotations: { readOnlyHint: true } },
   { name: "list_streams", title: "List instrument streams",
@@ -247,16 +251,27 @@ const TOOLS: Any[] = [
       since: { type: "string", description: "ISO time; default: latest scans" }, limit: { type: "integer", default: 10, maximum: 200 },
       full: { type: "boolean", default: false, description: "include every bin, not only summaries" } } }, annotations: { readOnlyHint: true } },
   { name: "save_setup", title: "Save a setup",
-    description: "Save a setup (a template or a saved setup, optionally with a different aerosol) under a new name in your STREAM account, so it can be opened on the website or used again. Private unless share is true.",
+    description: "Save a setup (a template or a saved setup, optionally with a different aerosol) under a new name in the user's STREAM account, so it can be opened on the website or used again. Saved private.",
     inputSchema: { type: "object", required: ["name", "from_setup"], properties: { name: { type: "string" }, from_setup: setupArg, aerosol: aerosolSchema,
-      share: { type: "boolean", default: false, description: "make it visible to every STREAM user" } } },
+      publish: { type: "boolean", default: false, description: PUBLISH_TEXT } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } },
+  { name: "save_dataset", title: "Save measured data",
+    description: "Save measured size distributions (one or more instruments, as each reports them) to the user's STREAM account, private, so they can be fitted again or opened on the website (Fit to your data → Open saved data).",
+    inputSchema: { type: "object", required: ["name", "setup", "data"], properties: { name: { type: "string" }, setup: Object.assign({}, setupArg, { description: setupArg.description + " The instruments must be in this setup." }), data: dataItems,
+      notes: { type: "string", description: "conditions, dates, aerosol" }, publish: { type: "boolean", default: false, description: PUBLISH_TEXT } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } },
+  { name: "set_visibility", title: "Publish or make private",
+    description: "Publish one of the user's own setups, library entries or datasets (public, CC BY 4.0, credited to them, marked unreviewed until an editor checks it), or make it private again. " + PUBLISH_TEXT + " Copies others already downloaded stay with them.",
+    inputSchema: { type: "object", required: ["type", "id", "public"], properties: { type: { type: "string", enum: ["setup", "library_entry"], description: "datasets are library entries" },
+      id: { type: "string" }, public: { type: "boolean" } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true } },
   { name: "add_library_entry", title: "Add measured data to the library",
-    description: "Add a measured curve to the public STREAM library, marked unreviewed until an editor checks it: CPC counting efficiency, impactor or inlet penetration, or sampling-line penetration, against diameter.",
+    description: "Add a measured curve to the user's STREAM library, private (usable as a model by them right away): CPC counting efficiency, impactor or inlet penetration, or sampling-line penetration, against diameter.",
     inputSchema: { type: "object", required: ["name", "component", "diameter_nm", "values"], properties: {
       name: { type: "string" }, component: { type: "string", enum: ["cpc_eff", "impactor", "line_diff"] },
       diameter_nm: { type: "array", items: { type: "number" } }, values: { type: "array", items: { type: "number" }, description: "efficiency or penetration, 0–1" },
-      instrument: { type: "string" }, conditions: { type: "string" }, reference: { type: "string" }, doi: { type: "string" } } },
+      instrument: { type: "string" }, conditions: { type: "string" }, reference: { type: "string" }, doi: { type: "string" },
+      publish: { type: "boolean", default: false, description: PUBLISH_TEXT } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } },
 ];
 
@@ -366,10 +381,29 @@ async function parametricStudy(ctx: Ctx, a: Any) {
 async function fitData(ctx: Ctx, a: Any) {
   const t0 = Date.now(), WALL = 95_000;
   const s = await loadSetup(ctx, a.setup), job = applyAerosol(s.job, a.start || {}), ins = instrumentsOf(job);
+  const meas = a.dataset ? await datasetMeas(ctx, a.dataset, ins, s.name) : parseData(a.data, ins, s.name);
+  return await fitMeas(ctx, a, s, job, meas, t0, WALL);
+}
+async function datasetMeas(ctx: Ctx, ref: string, ins: Any[], setupName: string) {
+  const uuid = /^[0-9a-f-]{36}$/i.test(String(ref));
+  const q = ctx.db.from("library_entries").select("id, name, body");
+  const { data, error } = uuid ? await q.eq("id", ref).limit(1) : await q.ilike("name", String(ref)).limit(1);
+  if (error) throw new Error(error.message);
+  const e = data?.[0]; if (!e || e.body?.kind !== "dataset") throw new Error(`No saved dataset "${ref}" that you can see. Use list_library with kind "dataset".`);
+  const out: Any[] = [], missing: string[] = [];
+  for (const d of e.body.instruments || []) {
+    const i = findInstrument(ins, d.name) || ins.find((x) => x.kind === d.kind && d.kind !== "ops");
+    if (!i) { missing.push(d.name); continue; }
+    out.push(Object.assign({}, i, { lo: d.lo, hi: d.hi, y: d.y }));
+  }
+  if (!out.length) throw new Error(`None of the dataset's instruments (${missing.join(", ")}) are in ${setupName}.`);
+  return out;
+}
+function parseData(items: Any[], ins: Any[], setupName: string) {
   const meas: Any[] = [], used = new Set<string>();
-  for (const d of a.data || []) {
+  for (const d of items || []) {
     const i = findInstrument(ins, d.instrument);
-    if (!i) throw new Error(`No instrument "${d.instrument}" in ${s.name}. It has: ${ins.map((x) => x.name).join(", ")}.`);
+    if (!i) throw new Error(`No instrument "${d.instrument}" in ${setupName}. It has: ${ins.map((x) => x.name).join(", ")}.`);
     if (used.has(i.key)) throw new Error(`Data given twice for ${i.name}.`);
     used.add(i.key);
     const u = d.diameter_unit === "um" ? 1e-6 : 1e-9, vals = (d.values || []).map(Number);
@@ -387,6 +421,9 @@ async function fitData(ctx: Ctx, a: Any) {
     meas.push(Object.assign({}, i, { lo: ord.map((k) => lo[k]), hi: ord.map((k) => hi[k]), y }));
   }
   if (!meas.length) throw new Error("Give data for at least one instrument.");
+  return meas;
+}
+async function fitMeas(ctx: Ctx, a: Any, s: Any, job: Any, meas: Any[], t0: number, WALL: number) {
   // which properties these instruments can constrain (as on the website)
   const kinds = meas.map((m) => m.kind), rhs = meas.map((m) => m.rh || 0);
   const CAN: Record<string, [boolean, string]> = {
@@ -466,10 +503,14 @@ async function fitData(ctx: Ctx, a: Any) {
 }
 
 async function listLibrary(ctx: Ctx, a: Any) {
-  let q = ctx.db.from("library_entries").select("id, name, kind, body, reviewed, visibility, created_at, owner").order("created_at", { ascending: false }).limit(Math.min(200, +a.limit || 30));
+  let q = ctx.db.from("library_entries").select("id, name, kind, body, reviewed, visibility, created_at, owner, published_at").order("created_at", { ascending: false }).limit(Math.min(500, (+a.limit || 30) * 4));
   if (a.search) q = q.ilike("name", `%${String(a.search).replace(/[%_]/g, "")}%`);
+  if (a.mine_only) q = q.eq("owner", ctx.userId);
   const { data, error } = await q; if (error) throw new Error(error.message);
-  return { entries: (data || []).map((r: Any) => ({ id: r.id, name: r.name, kind: r.body?.kind || r.kind, component: r.body?.component, instrument: r.body?.instrument, reviewed: r.reviewed, mine: r.owner === ctx.userId, created: r.created_at })) };
+  const rows = (data || []).filter((r: Any) => !a.kind || r.body?.kind === a.kind).slice(0, Math.min(200, +a.limit || 30));
+  return { entries: rows.map((r: Any) => ({ id: r.id, name: r.name, kind: r.body?.kind || r.kind, component: r.body?.component, instrument: r.body?.instrument,
+    instruments: r.body?.kind === "dataset" ? (r.body.instruments || []).map((i: Any) => i.name) : undefined,
+    mine: r.owner === ctx.userId, visibility: r.visibility, published: r.published_at || undefined, license: r.visibility === "public" ? "CC BY 4.0" : undefined, reviewed: r.reviewed, created: r.created_at })) };
 }
 async function getLibraryEntry(ctx: Ctx, a: Any) {
   const { data, error } = await ctx.db.from("library_entries").select("id, name, kind, body, reviewed, visibility, created_at").eq("id", a.id).maybeSingle();
@@ -512,9 +553,10 @@ async function saveSetup(ctx: Ctx, a: Any) {
     if (a.aerosol.modes) { [0, 1, 2].forEach((i) => { const m = job.modes[i]; src.params[`m${i + 1}N`] = m ? P4(m[0]) : 0; src.params[`m${i + 1}G`] = m ? P4(m[1] * 1e9) : null; src.params[`m${i + 1}S`] = m ? P4(m[2]) : null; }); src.params.model = ""; }
   }
   const name = String(a.name || "").trim().slice(0, 80); if (!name) throw new Error("Give the setup a name.");
-  const { data, error } = await ctx.db.from("setups").insert({ name, config: { graph, job, saved_by: "claude", from: s.name }, visibility: a.share ? "public" : "private" }).select("id").single();
+  const pub = !!(a.publish || a.share);
+  const { data, error } = await ctx.db.from("setups").insert({ name, config: { graph, job, saved_by: "claude", from: s.name }, visibility: pub ? "public" : "private" }).select("id").single();
   if (error) throw new Error(error.code === "42501" ? "Your account can't save setups. Ask the STREAM owner for Contributor access." : error.message);
-  return { saved: name, id: data.id, visibility: a.share ? "public" : "private", open: `${SITE} → Setup diagram → Saved setups` };
+  return { saved: name, id: data.id, visibility: pub ? "public (CC BY 4.0)" : "private", open: `${SITE} → Setup diagram → Saved setups` };
 }
 async function addLibraryEntry(ctx: Ctx, a: Any) {
   const x = (a.diameter_nm || []).map(Number), y = (a.values || []).map(Number);
@@ -522,14 +564,37 @@ async function addLibraryEntry(ctx: Ctx, a: Any) {
   if (y.some((v: number) => v < 0 || v > 1.2)) throw new Error("Values are efficiencies or penetrations, between 0 and 1.");
   const name = String(a.name || "").trim().slice(0, 200); if (!name) throw new Error("Give the entry a name.");
   const body = { kind: "data", component: a.component, instrument: a.instrument || "", conditions: a.conditions || "", reference: a.reference || "", doi: a.doi || "", x, y, via: "claude" };
-  const { error } = await ctx.db.from("library_entries").insert({ kind: "contrib", name, body, visibility: "public" });
+  const { data, error } = await ctx.db.from("library_entries").insert({ kind: "contrib", name, body, visibility: a.publish ? "public" : "private" }).select("id").single();
   if (error) throw new Error(error.code === "42501" ? "Your account can't add to the library. Ask the STREAM owner for Contributor access." : error.message);
-  return { added: name, note: "It appears in the STREAM model lists, marked unreviewed until an editor checks it." };
+  return { added: name, id: data?.id, visibility: a.publish ? "public (CC BY 4.0, unreviewed until an editor checks it)" : "private",
+    note: a.publish ? "Everyone can now select it as a model." : "Only the user sees it, in their model lists on the website. Publish it with set_visibility if they ask." };
+}
+async function saveDataset(ctx: Ctx, a: Any) {
+  const s = await loadSetup(ctx, a.setup), meas = parseData(a.data, instrumentsOf(s.job), s.name);
+  const name = String(a.name || "").trim().slice(0, 200); if (!name) throw new Error("Give the data a name.");
+  const body = { kind: "dataset", notes: a.notes || "", setup: s.name, via: "claude",
+    instruments: meas.map((m) => ({ name: m.name, kind: m.kind, model: m.model || null, lo: m.lo, hi: m.hi, y: m.y })) };
+  const { data, error } = await ctx.db.from("library_entries").insert({ kind: "contrib", name, body, visibility: a.publish ? "public" : "private" }).select("id").single();
+  if (error) throw new Error(error.code === "42501" ? "Your account can't save data. Ask the STREAM owner for Contributor access." : error.message);
+  return { saved: name, id: data?.id, instruments: meas.map((m) => m.name), visibility: a.publish ? "public (CC BY 4.0)" : "private",
+    note: "Fit it again with fit_data (dataset: this id), or open it on the website under Fit to your data → Open saved data." };
+}
+async function setVisibility(ctx: Ctx, a: Any) {
+  const table = a.type === "setup" ? "setups" : a.type === "library_entry" ? "library_entries" : null;
+  if (!table) throw new Error("type is 'setup' or 'library_entry'.");
+  const vis = a.public ? "public" : "private";
+  const { data, error } = await ctx.db.from(table).update({ visibility: vis }).eq("id", a.id).eq("owner", ctx.userId).select("id, name, visibility, published_at");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found among the user's own items. Only the owner can publish or unpublish something.");
+  const r = data[0];
+  return { name: r.name, visibility: r.visibility, published: r.published_at || undefined, license: r.visibility === "public" ? "CC BY 4.0" : undefined,
+    note: r.visibility === "public" ? "Visible to every STREAM user, credited to the user, marked unreviewed until an editor checks it." : "Private again: only the user sees it. Copies others already downloaded stay with them." };
 }
 
 const HANDLERS: Record<string, (ctx: Ctx, a: Any) => Promise<Any>> = {
   list_setups: listSetups, describe_setup: describeSetup, simulate, predict_instruments: predictInstruments, parametric_study: parametricStudy, fit_data: fitData,
   list_library: listLibrary, get_library_entry: getLibraryEntry, list_streams: listStreams, get_scans: getScans, save_setup: saveSetup, add_library_entry: addLibraryEntry,
+  save_dataset: saveDataset, set_visibility: setVisibility,
 };
 
 // --------------------------------------------------------------------------------- JSON-RPC

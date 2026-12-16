@@ -14,9 +14,11 @@ class Q { t: string; f: ((r: any) => boolean)[] = []; op = "select"; vals: any =
   ilike(k: string, v: string) { const re = new RegExp("^" + v.replace(/%/g, ".*") + "$", "i"); this.f.push((r) => re.test(r[k])); return this; }
   maybeSingle() { this.one = true; return this; } single() { this.one = true; return this; }
   insert(v: any) { this.op = "insert"; this.vals = v; return this; }
+  update(v: any) { this.op = "update"; this.vals = v; return this; }
   then(ok: any, bad: any) {
     let res: any;
-    if (this.op === "insert") { const id = crypto.randomUUID(); rows[this.t].push({ id, owner: "test-user", ...this.vals }); res = { data: this.one ? { id } : null, error: null }; }
+    if (this.op === "update") { const hit = rows[this.t].filter((r) => this.f.every((f) => f(r))); hit.forEach((r) => { Object.assign(r, this.vals); if (r.visibility === "public") r.published_at = "2026-12-16T00:00:00Z"; else r.published_at = null; }); res = { data: hit.map((r) => ({ ...r })), error: null }; }
+    else if (this.op === "insert") { const id = crypto.randomUUID(); rows[this.t].push({ id, owner: "test-user", ...this.vals }); res = { data: this.one ? { id } : null, error: null }; }
     else { const d = rows[this.t].filter((r) => this.f.every((f) => f(r))).slice(0, this.lim); res = { data: this.one ? d[0] || null : d, error: null }; }
     return Promise.resolve(res).then(ok, bad);
   }
@@ -44,7 +46,7 @@ check("initialize", init.body.result.protocolVersion === "2025-06-18" && init.bo
 const note = await served(new Request("https://x/functions/v1/stream-mcp", { method: "POST", headers: { authorization: "Bearer t", "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }));
 check("notification: 202", note.status === 202);
 const tl = await call("tools/list");
-check("12 tools listed", tl.body.result.tools.length === 12, tl.body.result.tools.map((t: any) => t.name).join(","));
+check("14 tools listed", tl.body.result.tools.length === 14, tl.body.result.tools.map((t: any) => t.name).join(","));
 
 const ls = await tool("list_setups", {});
 check("list_setups: templates and saved", ls.templates.length === 8 && ls.saved_setups[0].runnable === false);
@@ -89,5 +91,15 @@ check("saved setup runs", sim2.instruments?.length === 4 && sim2.aerosol.refract
 const bad = await tool("add_library_entry", { name: "x", component: "cpc_eff", diameter_nm: [5, 10], values: [0.5, 3] });
 check("add_library_entry: checks values", /between 0 and 1/.test(bad.error || ""));
 const add = await tool("add_library_entry", { name: "My CPC curve", component: "cpc_eff", diameter_nm: [3, 5, 10], values: [0.2, 0.7, 1] });
-check("add_library_entry", add.added === "My CPC curve" && rows.library_entries.length === 2);
+check("add_library_entry: private by default", add.added === "My CPC curve" && rows.library_entries.length === 2 && rows.library_entries[1].visibility === "private");
+const pubd = await tool("set_visibility", { type: "library_entry", id: add.id, public: true });
+check("set_visibility: publishes own entry", pubd.visibility === "public" && pubd.license === "CC BY 4.0");
+const notMine = await tool("set_visibility", { type: "library_entry", id: "lib-1", public: false });
+check("set_visibility: refuses others' entries", /Only the owner/.test(notMine.error || ""), JSON.stringify(notMine));
+const sd = await tool("save_dataset", { name: "Chamber run 3", setup: "smps-optical", data });
+check("save_dataset: private, with instruments", sd.id && rows.library_entries.find((r) => r.id === sd.id).visibility === "private" && sd.instruments.length === 3, JSON.stringify(sd));
+const lsd = await tool("list_library", { kind: "dataset", mine_only: true });
+check("list_library: my datasets", lsd.entries.length === 1 && lsd.entries[0].visibility === "private" && lsd.entries[0].instruments.length === 3);
+const fit2 = await tool("fit_data", { setup: "smps-optical", dataset: "Chamber run 3", fit: ["refractive_index_real"], start: { refractive_index_real: 1.40 } });
+check("fit_data from a saved dataset", Math.abs((fit2.fitted_properties?.["refractive index (real)"]?.best ?? 0) - 1.5) < 0.02, JSON.stringify(fit2).slice(0, 300));
 console.log(ok ? "ALL PASS" : "SOME FAILED"); Deno.exit(ok ? 0 : 1);

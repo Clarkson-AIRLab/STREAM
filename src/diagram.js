@@ -861,16 +861,27 @@ Rules:
       renderSaved();
     }, () => { $("dg-saved").innerHTML = `<div class="empty">Saved setups are unavailable right now.</div>`; });
   }
+  // your own setups: private until you publish them (CC BY 4.0, credited to you); you can make them private again
+  const pubBtn = (s) => {
+    if (!window.STREAM_BACKEND || !me || s.by !== me || !s.visibility) return "";
+    return s.visibility === "public" ? `<span class="pill" title="Published${s.published ? " " + String(s.published).slice(0, 10) : ""}, CC BY 4.0">Public</span><button type="button" class="small" data-unpub="${s.id}">Make private</button>`
+      : `<span class="pill">Private</span><button type="button" class="small" data-pub="${s.id}" title="Publishing makes this setup visible to every STREAM user, under a CC BY 4.0 license credited to you. You can make it private again later.">Publish…</button>`;
+  };
   async function renderSaved() {
     const box = $("dg-saved");
     if (!db) { box.innerHTML = `<div class="empty">${window.STREAM_BACKEND ? "Saved setups are unavailable right now." : "Sign in to claude.ai to save setups and load ones others have shared."}</div>`; return; }
     if (!saved.length) { box.innerHTML = `<div class="empty">No saved setups yet. Build or upload one, then save it with a name.</div>`; return; }
     let names = {}; try { const ids = [...new Set(saved.map((s) => s.by).filter(Boolean))]; if (user && ids.length) names = await user.profiles(ids); } catch (e) { names = {}; }
     box.innerHTML = saved.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).map((s) => `<div class="row"><div class="nm"><b>${esc(s.name)}</b><small>${s.graph.nodes.length} blocks · ${esc((names[s.by] && names[s.by].name) || "Someone")} · ${esc(String(s.at || "").slice(0, 10))}${s.image ? " · with schematic" : ""}</small></div>
-      <span class="acts" style="display:flex;gap:6px"><button type="button" class="small" data-load="${s.id}">Load</button>${canEdit || (me && s.by === me) ? `<button type="button" class="small" data-rm="${s.id}">Remove</button>` : ""}</span></div>`).join("");
+      <span class="acts" style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="small" data-load="${s.id}">Load</button>${pubBtn(s)}${canEdit || (me && s.by === me) ? `<button type="button" class="small" data-rm="${s.id}">Remove</button>` : ""}</span></div>`).join("");
   }
   $("dg-saved").addEventListener("click", async (e) => {
-    const l = e.target.closest("[data-load]"), r = e.target.closest("[data-rm]");
+    const l = e.target.closest("[data-load]"), r = e.target.closest("[data-rm]"), pb = e.target.closest("[data-pub]"), up = e.target.closest("[data-unpub]");
+    if (pb && window.STREAM_BACKEND) {
+      if (pb.dataset.confirm !== "1") { pb.dataset.confirm = "1"; pb.textContent = "Publish under CC BY 4.0"; return; }
+      pb.disabled = true; try { await window.STREAM_BACKEND.setVisibility("setups", pb.dataset.pub, "public"); } catch (err) { pb.disabled = false; pb.textContent = "Couldn't publish"; } return;
+    }
+    if (up && window.STREAM_BACKEND) { up.disabled = true; try { await window.STREAM_BACKEND.setVisibility("setups", up.dataset.unpub, "private"); } catch (err) { up.disabled = false; up.textContent = "Couldn't change"; } return; }
     if (l) {
       const s = saved.find((x) => x.id === l.dataset.load); if (!s) return;
       const g = JSON.parse(JSON.stringify(s.graph));
@@ -896,7 +907,7 @@ Rules:
       const lr = window.StreamUI && window.StreamUI.getLastRun && window.StreamUI.getLastRun();
       const job = lr && lr.job ? Object.assign(JSON.parse(JSON.stringify(lr.job)), { measured: null }) : null;
       await db.collection("setups").add({ name: name.slice(0, 80), graph, job, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
-      m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and shared with everyone." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
+      m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and published for everyone (CC BY 4.0)." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
       setSource("Saved · " + name);
     } catch (err) {
       m.textContent = err && err.code === "not_signed_in" ? "Sign in (top of the page, with GitHub or email) to save setups." : err && err.code === "invalid_argument" ? "Your access level doesn't allow saving. Ask the owner for Contributor access." : err && err.code === "quota_exceeded" ? "The library is full. Remove an old setup first." : "Couldn't save. Try again in a moment.";

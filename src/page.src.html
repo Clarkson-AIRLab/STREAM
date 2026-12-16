@@ -141,6 +141,9 @@ table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
 .digi-wrap canvas { display: block; cursor: crosshair; max-width: 100%; }
 #digiStep b { color: var(--accent); }
 .fit-right .fitcharts { display: grid; gap: 0.5rem; }
+.fit-ds input[type=text] { flex: 1 1 12rem; min-width: 10rem; }
+.fit-ds select { max-width: 16rem; }
+.pubnote { margin: 0.3rem 0 0; font-size: 0.8rem; }
 .sweep-bar, .sweep-show { align-items: end; }
 .sweep-bar input[type=number] { width: 6rem; }
 #swTable td.cur, #swTable th.cur { font-weight: 600; }
@@ -582,6 +585,12 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <div class="fit-left">
       <div><h3>Find the aerosol that explains your data</h3><p class="delta">For each instrument in the setup, paste a table, drop a file, or read points off a screenshot of a plot. STREAM then finds the size distribution and particle properties (refractive index, density, shape factor, κ) that best explain all of them at once, using the setup above. Your data stay in your browser unless you choose to share them.</p></div>
       <div id="fitRows" class="fitrows"></div>
+      <div class="runbar fit-ds" id="fitDs">
+        <input type="text" id="fitDsName" maxlength="120" placeholder="Name these data, e.g. Chamber run 3" aria-label="Name for these data">
+        <button type="button" class="small" id="fitDsSave">Save to my account</button>
+        <select id="fitDsPick" aria-label="Open saved data"><option value="">Open saved data…</option></select>
+        <span class="delta" id="fitDsMsg" role="status"></span>
+      </div>
       <div class="runbar" id="fitProps"></div>
       <div class="runbar">
         <button type="button" id="fitRun">Find aerosol properties</button>
@@ -695,7 +704,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-lib">Community library</h2>
       <span class="pill" id="libstate">Connecting…</span>
     </div>
-    <p class="lede">Add instrument performance data and published model parameters as they appear. Measured curves and charging coefficients become selectable models right away, marked unreviewed until an editor checks them. Model proposals that need new code go to a queue for implementation.</p>
+    <p class="lede">Add instrument performance data and model parameters. What you add is saved to your account and stays private: it shows up in your own model lists right away, and nobody else sees it. When you're ready, publish it from the list below for everyone to use, under a CC BY 4.0 license with your name on it; it's marked unreviewed until an editor checks it. Model proposals that need new code go to the editors' queue.</p>
     <div class="lib">
       <div class="card">
         <div class="tabs" role="tablist">
@@ -757,6 +766,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       </div>
       <div class="card">
         <div class="sec-head"><h3>Contributions</h3><span class="eyebrow" id="ccount"></span></div>
+        <div class="runbar"><label class="chk"><input type="checkbox" id="libMine"> Only mine</label></div>
         <div class="contribs" id="contribs"><div class="empty">Contributions appear here. Use the form to add the first measured curve or parameter set.</div></div>
       </div>
     </div>
@@ -961,7 +971,7 @@ window.STREAM_SITE = {
 
   const userOpts = (comp) => state.contribs
     .filter((c) => (c.kind === "data" && c.component === comp) || (c.kind === "charging" && comp === "charging"))
-    .map((c) => ["user:" + c.id, (c.name || "Untitled") + (state.reviews[c.id] ? "" : " · unreviewed"), []]);
+    .map((c) => ["user:" + c.id, (c.name || "Untitled") + (c.visibility === "private" ? " · private" : state.reviews[c.id] ? "" : " · unreviewed"), []]);
 
   // what an inversion assumes, model by model, next to Truth
   const AFFECTS = { growth: "all", shape: "smps aps", slip: "smps aps", line_diff: "all", line_settle: "all", line_bend: "all", impactor: "all",
@@ -1524,7 +1534,7 @@ window.STREAM_SITE = {
     if (!db) { msg(msgId, "The shared library isn't available right now. Try reloading the page.", true); return; }
     try {
       await db.collection("contrib").add(Object.assign(doc, { by: state.me || "", at: new Date().toISOString() }));
-      msg(msgId, "Added. It now appears in the model lists, marked unreviewed.");
+      msg(msgId, doc.kind === "proposal" ? "Sent to the editors' queue." : "Saved to your account, private. It's in your model lists now; publish it from the list below when you want others to use it.");
       form.reset();
     } catch (e) {
       msg(msgId, e && e.code === "not_signed_in" ? "Sign in (top of the page, with GitHub or email) to contribute." : e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
@@ -1555,31 +1565,44 @@ window.STREAM_SITE = {
   });
 
   const compLabel = (k) => (COMPONENTS.find((c) => c.key === k) || {}).label || (k === "new_instrument" ? "New instrument" : k);
-  const kindLabel = { data: "Measured data", charging: "Charging parameters", proposal: "Proposal, awaiting implementation" };
+  const kindLabel = { data: "Measured data", charging: "Charging parameters", proposal: "Proposal, awaiting implementation", dataset: "Measured size distributions (for fitting)" };
+  const PUBLISH_NOTE = "Publishing makes this visible to every STREAM user, under a CC BY 4.0 license credited to you. Editors review it. You can make it private again later, but copies others have already downloaded stay with them.";
   async function renderContribs() {
     const box = $("contribs");
     $("ccount").textContent = state.contribs.length ? `${state.contribs.length} entr${state.contribs.length === 1 ? "y" : "ies"}` : "";
     if (!state.contribs.length) { box.innerHTML = `<div class="empty">${db ? "No contributions yet. Use the form to add the first measured curve or parameter set." : "The shared library loads for signed-in viewers. Built-in models still work."}</div>`; return; }
     const ids = [...new Set(state.contribs.map((c) => c.by).filter(Boolean))];
     let names = {}; try { if (user && ids.length) names = await user.profiles(ids); } catch (e) { names = {}; }
-    const sorted = state.contribs.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const onlyMine = $("libMine") && $("libMine").checked;
+    const sorted = state.contribs.filter((c) => !onlyMine || (state.me && c.by === state.me)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    if (!sorted.length) { box.innerHTML = `<div class="empty">Nothing of yours yet. Add a measured curve or parameter set with the forms, or save data from Fit to your data.</div>`; return; }
     box.innerHTML = sorted.map((c) => {
       const rev = !!state.reviews[c.id];
       const who = (names[c.by] && names[c.by].name) || "Someone";
-      const pts = c.kind === "data" ? ` · ${c.x.length} points, ${fmt(c.x[0])}–${fmt(c.x[c.x.length - 1])} nm` : "";
-      const mine = state.me && c.by === state.me;
-      return `<div class="ci"><div class="h"><b>${esc(c.name)}</b>${c.kind === "proposal" ? `<span class="pill">Queued</span>` : rev ? `<span class="pill ok">Reviewed</span>` : `<span class="pill warn">Unreviewed</span>`}</div>
-        <div class="meta">${kindLabel[c.kind]} · ${esc(compLabel(c.component))}${pts}</div>
+      const pts = c.kind === "data" ? ` · ${c.x.length} points, ${fmt(c.x[0])}–${fmt(c.x[c.x.length - 1])} nm` : c.kind === "dataset" ? ` · ${(c.instruments || []).map((i) => i.name).join(", ")}` : "";
+      const mine = state.me && c.by === state.me, priv = c.visibility === "private";
+      const pill = priv ? `<span class="pill">Private · only you</span>` : c.kind === "proposal" ? `<span class="pill">Queued</span>` : rev ? `<span class="pill ok">Reviewed</span>` : `<span class="pill warn">Unreviewed</span>`;
+      const pub = mine && c.kind !== "proposal" && window.STREAM_BACKEND ? (priv ? `<button type="button" class="small" data-pub="${c.id}" title="${esc(PUBLISH_NOTE)}">Publish…</button>` : `<button type="button" class="small" data-unpub="${c.id}">Make private</button>`) : "";
+      return `<div class="ci"><div class="h"><b>${esc(c.name)}</b>${pill}</div>
+        <div class="meta">${kindLabel[c.kind] || "Entry"}${c.component ? " · " + esc(compLabel(c.component)) : ""}${pts}</div>
         ${c.instrument || c.conditions ? `<div class="meta">${esc([c.instrument, c.conditions].filter(Boolean).join(" · "))}</div>` : ""}
         ${c.description ? `<div class="ref">${esc(c.description)}</div>` : ""}
         ${c.reference || c.doi ? `<div class="ref">${esc(c.reference)}${c.doi ? ` <a href="${linkFor(c.doi)}" target="_blank" rel="noopener">${esc(c.doi)}</a>` : ""}</div>` : ""}
-        <div class="meta">Added by ${esc(who)} · ${esc(String(c.at || "").slice(0, 10))}</div>
-        ${state.canReview || mine ? `<div class="acts">${state.canReview && c.kind !== "proposal" ? `<button type="button" class="small" data-review="${c.id}">${rev ? "Mark unreviewed" : "Mark reviewed"}</button>` : ""}<button type="button" class="small" data-del="${c.id}">Remove</button></div>` : ""}
+        <div class="meta">${mine ? "Yours" : "Added by " + esc(who)} · ${esc(String(c.at || "").slice(0, 10))}${!priv && c.published ? ` · published ${esc(String(c.published).slice(0, 10))}, CC BY 4.0` : ""}</div>
+        ${state.canReview || mine ? `<div class="acts">${pub}${state.canReview && !priv && c.kind !== "proposal" ? `<button type="button" class="small" data-review="${c.id}">${rev ? "Mark unreviewed" : "Mark reviewed"}</button>` : ""}<button type="button" class="small" data-del="${c.id}">Remove</button></div>` : ""}
+        <p class="delta pubnote" data-note="${c.id}" hidden>${esc(PUBLISH_NOTE)}</p>
       </div>`;
     }).join("");
   }
+  if ($("libMine")) $("libMine").addEventListener("change", () => renderContribs());
   $("contribs").addEventListener("click", async (e) => {
-    const r = e.target.closest("[data-review]"), d = e.target.closest("[data-del]");
+    const r = e.target.closest("[data-review]"), d = e.target.closest("[data-del]"), pb = e.target.closest("[data-pub]"), up = e.target.closest("[data-unpub]");
+    const B = window.STREAM_BACKEND;
+    if (pb && B) {   // two steps: the first click shows what publishing means
+      if (pb.dataset.confirm !== "1") { pb.dataset.confirm = "1"; pb.textContent = "Publish under CC BY 4.0"; const n = document.querySelector(`[data-note="${pb.dataset.pub}"]`); if (n) n.hidden = false; return; }
+      pb.disabled = true; try { await B.setVisibility("library_entries", pb.dataset.pub, "public"); } catch (err) { pb.disabled = false; pb.textContent = "Couldn't publish"; } return;
+    }
+    if (up && B) { up.disabled = true; try { await B.setVisibility("library_entries", up.dataset.unpub, "private"); } catch (err) { up.disabled = false; up.textContent = "Couldn't change"; } return; }
     if (!db) return;
     try {
       if (r) { const next = Object.assign({}, state.reviews); if (next[r.dataset.review]) delete next[r.dataset.review]; else next[r.dataset.review] = true; await db.doc("moderation/reviews").set(next); }
@@ -1596,7 +1619,7 @@ window.STREAM_SITE = {
       const v = state.cfg[c][k];
       if (v.startsWith("user:") && !state.contribs.some((x) => "user:" + x.id === v)) state.cfg[c][k] = CURRENT[k];
     }));
-    renderLedger(); renderContribs();
+    renderLedger(); renderContribs(); try { fitDsList(); } catch (e) { /* fit panel not ready */ }
   }
 
   async function connect() {
@@ -1919,6 +1942,39 @@ window.STREAM_SITE = {
     b.file = dd.source || "pasted"; fit.data[dd.key] = b; dd.source = null;
     if (fit.last) { fit.last = null; $("fitOut").hidden = true; }   // the old fit no longer matches the data
     $("dataDlg").close(); $("fitStatus").textContent = ""; renderFitRowsAndCompare(); fitPreview();
+  });
+  // saving measured data to your account (private until you publish it from the Library), and opening saved data
+  function fitDsList() {
+    const pick = $("fitDsPick"); if (!pick) return;
+    const ds = state.contribs.filter((c) => c.kind === "dataset");
+    pick.innerHTML = `<option value="">${ds.length ? "Open saved data…" : "No saved data yet"}</option>` + ds.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}${c.visibility === "private" ? " (yours, private)" : state.me && c.by === state.me ? " (yours, public)" : ""}</option>`).join("");
+  }
+  $("fitDsSave").addEventListener("click", async () => {
+    const B = window.STREAM_BACKEND, m = $("fitDsMsg"), name = $("fitDsName").value.trim();
+    if (!B || !B.session) { m.textContent = "Sign in (top of the page) to save data to your account."; return; }
+    const I = fitInstruments().filter((i) => fit.data[i.key]);
+    if (!I.length) { m.textContent = "Add data for at least one instrument first."; return; }
+    if (I.some((i) => fit.data[i.key].simulated)) { m.textContent = "These include simulated data. Save measured data only."; return; }
+    if (!name) { m.textContent = "Give the data a name."; $("fitDsName").focus(); return; }
+    $("fitDsSave").disabled = true; m.textContent = "Saving…";
+    try {
+      await B.saveDataset(name, { instruments: I.map((i) => ({ name: i.name.replace(/ \(.*\)$/, ""), kind: i.kind, model: i.model || null, lo: fit.data[i.key].lo, hi: fit.data[i.key].hi, y: fit.data[i.key].y, file: fit.data[i.key].file || null })),
+        setup: state.diagramGraph ? "diagram" : null }, false);
+      m.textContent = "Saved to your account, private. Publish it from the Library when you want others to use it."; $("fitDsName").value = "";
+    } catch (e) { m.textContent = "Couldn't save. Try again in a moment."; }
+    $("fitDsSave").disabled = false;
+  });
+  $("fitDsPick").addEventListener("change", () => {
+    const c = state.contribs.find((x) => x.id === $("fitDsPick").value); $("fitDsPick").value = ""; if (!c) return;
+    const I = fitInstruments(), used = [], missing = [];
+    (c.instruments || []).forEach((d) => {
+      const nm = String(d.name || "").toLowerCase(), ins = I.find((i) => i.name.toLowerCase().replace(/ \(.*\)$/, "") === nm) || I.find((i) => i.kind === d.kind && d.kind !== "ops");
+      if (!ins) { missing.push(d.name); return; }
+      fit.data[ins.key] = { lo: d.lo, hi: d.hi, y: d.y, file: c.name }; used.push(ins.name);
+    });
+    if (fit.last) { fit.last = null; $("fitOut").hidden = true; }
+    $("fitDsMsg").textContent = `Opened "${c.name}": ${used.join(", ") || "nothing matched"}.${missing.length ? ` Not in this setup: ${missing.join(", ")}. Add them to the diagram to use them.` : ""}`;
+    renderFitRowsAndCompare(); fitPreview();
   });
   // the loaded data, before any fit: one chart, each instrument in its own colour
   const FIT_COLS = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "var(--s-truth)", "#8a6d3b", "#5b8a3b"];

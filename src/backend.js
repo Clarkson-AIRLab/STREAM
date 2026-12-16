@@ -82,13 +82,13 @@
 
   async function fetchContrib() {
     const res = check(await B.client.from("library_entries")
-      .select("id, owner, name, body, reviewed, created_at").eq("kind", "contrib").order("created_at", { ascending: false }).limit(1000));
+      .select("id, owner, name, body, reviewed, created_at, visibility, published_at").eq("kind", "contrib").order("created_at", { ascending: false }).limit(1000));
     cache.contrib = res.data || [];
     return cache.contrib;
   }
   async function fetchSetups() {
     const res = check(await B.client.from("setups")
-      .select("id, owner, name, config, visibility, created_at").order("created_at", { ascending: false }).limit(500));
+      .select("id, owner, name, config, visibility, created_at, published_at").order("created_at", { ascending: false }).limit(500));
     cache.setups = res.data || [];
     return cache.setups;
   }
@@ -97,7 +97,7 @@
 
   function emitContrib(onErr) {
     return fetchContrib().then((rows) => {
-      const docs = rows.map((r) => asDoc(r.id, Object.assign({}, r.body, { name: r.name, by: r.owner, at: r.created_at })));
+      const docs = rows.map((r) => asDoc(r.id, Object.assign({}, r.body, { name: r.name, by: r.owner, at: r.created_at, visibility: r.visibility || "public", published: r.published_at || null })));
       listeners.contrib.forEach((cb) => cb(snap(docs)));
       const reviews = {}; rows.forEach((r) => { if (r.reviewed) reviews[r.id] = true; });
       listeners.reviews.forEach((cb) => cb({ exists: true, data: () => reviews }));
@@ -105,7 +105,7 @@
   }
   function emitSetups(onErr) {
     return fetchSetups().then((rows) => {
-      const docs = rows.map((r) => asDoc(r.id, Object.assign({}, r.config, { name: r.name, by: r.owner, at: r.created_at, visibility: r.visibility })));
+      const docs = rows.map((r) => asDoc(r.id, Object.assign({}, r.config, { name: r.name, by: r.owner, at: r.created_at, visibility: r.visibility, published: r.published_at || null })));
       listeners.setups.forEach((cb) => cb(snap(docs)));
     }).catch((e) => { if (onErr) onErr(e); });
   }
@@ -117,7 +117,20 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) B.refresh(); });
   }
 
-  function stripMeta(doc) { const o = Object.assign({}, doc); delete o.by; delete o.at; delete o.share; return o; }
+  function stripMeta(doc) { const o = Object.assign({}, doc); delete o.by; delete o.at; delete o.share; delete o.visibility; delete o.published; return o; }
+  // Publish (public, CC BY 4.0, stamped by the database) or make private again: owner only, by row-level security.
+  B.setVisibility = async function (table, id, visibility) {
+    need(true);
+    if (!["library_entries", "setups"].includes(table) || !["public", "private"].includes(visibility)) throw err("invalid_argument", "bad request");
+    const res = check(await B.client.from(table).update({ visibility }).eq("id", id).eq("owner", me()).select("id"));
+    if (!res.data || !res.data.length) throw err("invalid_argument", "Only the owner can change this.");
+    await B.refresh();
+  };
+  B.saveDataset = async function (name, body, share) {
+    need(true);
+    check(await B.client.from("library_entries").insert({ kind: "contrib", name: String(name || "Untitled").slice(0, 200), body: Object.assign({ kind: "dataset" }, body), visibility: share ? "public" : "private" }));
+    await B.refresh();
+  };
 
   const db = {
     collection(name) {
@@ -125,7 +138,9 @@
         async add(doc) {
           need(true);
           const body = stripMeta(doc); delete body.name;
-          check(await B.client.from("library_entries").insert({ kind: "contrib", name: String(doc.name || "Untitled").slice(0, 200), body, visibility: "public" }));
+          // Private in the owner's account until they publish it; proposals are requests to the editors, so public.
+          const vis = doc.kind === "proposal" || doc.share ? "public" : "private";
+          check(await B.client.from("library_entries").insert({ kind: "contrib", name: String(doc.name || "Untitled").slice(0, 200), body, visibility: vis }));
           emitContrib();
         },
         onSnapshot(cb, onErr) { listeners.contrib.add(cb); startPolling(); emitContrib(onErr); return () => listeners.contrib.delete(cb); },
