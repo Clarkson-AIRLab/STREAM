@@ -2,6 +2,7 @@
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 ROOT = Path(__file__).resolve().parent.parent
 ok = True
 def check(name, cond, extra=""):
@@ -20,7 +21,7 @@ async def main():
         await pg.click('#rtabs [data-rtab="raw"]'); await pg.wait_for_timeout(100)
         check("CPC counts chart visible with the SMPS template", await pg.is_visible("#c2card"))
         # source -> APS: no SMPS, so the raw CPC chart disappears
-        await pg.click("#dg-new"); await pg.click("#dg-new"); await pg.wait_for_timeout(300)
+        await ui.menu_click(pg, "#dg-new"); await ui.menu_click(pg, "#dg-new"); await pg.wait_for_timeout(300)
         await pg.select_option("#dg-add", "inst"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(200)
         await pg.select_option("#dgi-type", "aps"); await pg.wait_for_timeout(200)
         await pg.click("#dg-tube"); await node(pg, "Aerosol source").click(); await node(pg, "APS").click(); await pg.wait_for_timeout(300)

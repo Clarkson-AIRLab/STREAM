@@ -249,7 +249,9 @@
     return { nodes, edges: sys.edges.map((e) => { const o = Object.assign({}, e); delete o.from; delete o.to; return ed(byK[e.from], byK[e.to], o); }) }; } }));
 
   // ------------------------------------------------------------ state
-  const st = { graph: null, sel: null, image: null, imageName: "", source: "", templateKey: null, dirty: false };
+  const st = { graph: null, sel: null, image: null, imageName: "", source: "", templateKey: null };
+  let dirty = false;
+  Object.defineProperty(st, "dirty", { get: () => dirty, set: (v) => { dirty = !!v; document.body.classList.toggle("dg-pending", dirty); }, enumerable: true });
 
   // ------------------------------------------------------------ path analysis
   function findPath(g, isTarget, mustPass) {
@@ -500,9 +502,17 @@
     const e = st.graph.edges.find((x) => x.id === b.dataset.flip); if (!e) return;
     [e.from, e.to] = [e.to, e.from]; changed(true);
   });
-  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Apply to setup or Run simulation."; } });
-  function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
-  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
+  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Run simulation to use it or Run simulation."; } });
+  // a second click on the same block within half a second opens Look inside (a real dblclick can be lost because
+  // the first click redraws the block)
+  let lastSel = { id: null, t: 0 };
+  function select(s) {
+    const now = Date.now(), again = s && s.kind === "node" && lastSel.id === s.id && now - lastSel.t < 450;
+    lastSel = { id: s && s.kind === "node" ? s.id : null, t: now };
+    st.sel = s; render(); inspect(); scheduleProbe();
+    if (again) openBlock();
+  }
+  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Run simulation to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
@@ -576,9 +586,28 @@
       <p class="delta">${[hasIn && dIn != null && fl.in == null ? `Default inlet ${show(dIn)} ${U.flow}` : "", hasIn && sIn != null ? `Arriving: ${fmtQty(sIn, "flow")}` : hasIn ? "Arriving: set by what the block draws" : "", hasOut && sOut != null ? `Leaving: ${fmtQty(sOut, "flow")}` : ""].filter(Boolean).join(" · ")}</p>
       ${iss.map((i) => `<p class="formmsg err">${esc(i.text)}</p>`).join("")}</div>`;
   }
+  function openBlock() {
+    if (!st.sel) return;
+    const g = st.graph, it = st.sel.kind === "node" ? g.nodes.find((x) => x.id === st.sel.id) : null;
+    const e = st.sel.kind !== "node" ? g.edges[st.sel.i] || g.edges.find((x) => x.id === st.sel.id) : null;
+    $("blockDlgH").textContent = it ? `Inside: ${it.label}` : "Inside this tube";
+    const d = $("blockDlg"); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
+    window.streamTrack && window.streamTrack("look-inside");
+  }
+  $("blockDlgClose").addEventListener("click", () => $("blockDlg").close());
+  $("dg-svg").addEventListener("dblclick", (ev) => { if (st.sel && st.sel.kind === "node" && !$("blockDlg").open) setTimeout(openBlock, 0); });
   function inspect() {
+    inspectFields();
+    const box = $("dg-inspector");
+    if (st.sel && box && !box.querySelector(".dg-look")) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "small dg-look";
+      b.textContent = "Look inside this block"; b.title = "The aerosol at this point, the transfer function, and measured data you attach here. Double-click a block to open this too.";
+      b.addEventListener("click", openBlock); box.prepend(b);
+    }
+  }
+  function inspectFields() {
     const box = $("dg-inspector"), g = st.graph;
-    if (!st.sel) { box.innerHTML = `<p class="delta">Select a block or a connection to edit it.</p>`; return; }
+    if (!st.sel) { box.innerHTML = `<p class="delta">Click a block or a tube to edit it. Double-click a block to look inside it.</p><p class="delta">Add blocks with <b>Add</b>; connect them by dragging from a block's dot on its right edge, or with <b>Draw tubing</b>. <b>Setup ▾</b> has templates, your saved setups and saving.</p>`; return; }
     if (st.sel.kind === "node") {
       const n = g.nodes.find((x) => x.id === st.sel.id); if (!n) { st.sel = null; inspect(); return; }
       const T = TYPES[n.type] || TYPES.other;
@@ -803,7 +832,7 @@ Rules:
       st.templateKey = null;
       loadGraph(g, "Read from " + (st.imageName || "schematic"), null, false);
       const notes = Array.isArray(res.notes) ? res.notes.filter((x) => typeof x === "string").slice(0, 5) : [];
-      showRead(`Found ${g.nodes.length} components and ${g.edges.length} connections. Check them against the drawing, fix anything wrong, then select Apply to setup.${notes.length ? " Notes: " + notes.join(" ") : ""}`);
+      showRead(`Found ${g.nodes.length} components and ${g.edges.length} connections. Check them against the drawing, fix anything wrong, then Run simulation.${notes.length ? " Notes: " + notes.join(" ") : ""}`);
       $("dg-applymsg").textContent = "Not applied yet."; $("dg-applymsg").className = "formmsg";
     } catch (e) {
       const code = e && e.code;
@@ -1681,7 +1710,7 @@ Rules:
       const ch = m.y.map((v, k) => k + 1), series = [{ name: `${m.name}: measured`, x: ch, y: m.y, color: M_COLORS[i % M_COLORS.length], width: 1.25, markers: m.y.length <= 120, at: (v) => m.y[Math.round(v) - 1] }];
       const notes = [];
       if (sim) series.push({ name: "Simulated, mean counts", x: sim.map((v, k) => k + 1), y: sim, color: "var(--ink-3)", dash: true, at: (v) => sim[Math.round(v) - 1] });
-      else notes.push("Apply the diagram to the setup so the simulation includes this instrument, then its simulated counts per channel appear here.");
+      else notes.push("Run the simulation with this instrument in the diagram; its simulated counts per channel then appear here.");
       if (sim && sim.length !== m.y.length) notes.push(`The file has ${m.y.length} channels and the simulated instrument ${sim.length}. Check the channel count (and merge setting) on this block.`);
       const tm = m.y.reduce((a, b) => a + (b || 0), 0), ts = sim ? sim.reduce((a, b) => a + (b || 0), 0) : NaN;
       const pos = m.y.concat(sim || []).filter((v) => v > 0), ymax = Math.max(...pos, 1) * 2, ymin = Math.max(Math.min(...pos, ymax) / 2, 0.1);
@@ -1712,13 +1741,13 @@ Rules:
   // ------------------------------------------------------------ start a new setup
   let undoGraph = null, newTimer = null;
   $("dg-new").addEventListener("click", () => {
-    const b = $("dg-new"), reset = () => { b.dataset.confirm = ""; b.dataset.mode = ""; b.textContent = "Start a new setup"; };
+    const b = $("dg-new"), reset = () => { b.dataset.confirm = ""; b.dataset.mode = ""; b.textContent = "Start a new, empty setup"; };
     clearTimeout(newTimer);
     if (b.dataset.mode === "undo" && undoGraph) {
       const u = undoGraph; undoGraph = null; reset();
       st.templateKey = u.templateKey; st.image = u.image; $("dg-image-box").hidden = !st.image; $("dg-trace-wrap").hidden = !st.image;
       loadGraph(u.graph, u.source, null, false);
-      $("dg-applymsg").textContent = u.applied ? "Previous diagram restored." : "Previous diagram restored. Apply to update the simulation."; $("dg-applymsg").className = "formmsg";
+      $("dg-applymsg").textContent = u.applied ? "Previous diagram restored." : "Previous diagram restored. Run simulation to update the results."; $("dg-applymsg").className = "formmsg";
       st.dirty = !u.applied;
       return;
     }
@@ -1727,7 +1756,7 @@ Rules:
     st.templateKey = null; st.image = null; imageBlob = null; $("dg-image-box").hidden = true; $("dg-trace-wrap").hidden = true;
     loadGraph({ nodes: [mk("source", null, 110, 210)], edges: [] }, "New setup", null, false);
     st.dirty = true;
-    $("dg-applymsg").textContent = "New setup: add components with Add, connect them by dragging from a block's dot, then Apply to setup."; $("dg-applymsg").className = "formmsg";
+    $("dg-applymsg").textContent = "New setup: add components with Add, connect them by dragging from a block's dot, then Run simulation."; $("dg-applymsg").className = "formmsg";
     b.dataset.confirm = ""; b.dataset.mode = "undo"; b.textContent = "Undo: bring back the previous diagram";
     newTimer = setTimeout(() => { if (b.dataset.mode === "undo") { undoGraph = null; reset(); } }, 20000);
   });
@@ -1768,7 +1797,7 @@ Rules:
     restoring = false;
     const applied = applyGraph() !== false;          // results follow the restored diagram when it can run
     st.dirty = !applied; render();
-    $("dg-applymsg").textContent = `Restored your last setup (saved ${new Date(last.savedAt).toLocaleString()}).` + (applied ? " The results below use it." : " Apply to setup or Run simulation to use it.") + (last.droppedMeasured ? " Its measured data were too large to keep in this browser." : "");
+    $("dg-applymsg").textContent = `Restored your last setup (saved ${new Date(last.savedAt).toLocaleString()}).` + (applied ? " The results below use it." : " Run simulation to use it.") + (last.droppedMeasured ? " Its measured data were too large to keep in this browser." : "");
     $("dg-applymsg").className = "formmsg";
   } else {
     st.templateKey = "smps";

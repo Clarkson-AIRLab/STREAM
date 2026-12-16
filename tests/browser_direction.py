@@ -2,6 +2,7 @@
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 ROOT = Path(__file__).resolve().parent.parent
 ok = True
 def check(name, cond, extra=""):
@@ -15,7 +16,7 @@ async def main():
         await pg.goto("file://" + str(ROOT / "index.html")); await pg.evaluate("localStorage.clear()"); await pg.reload()
         done = "document.getElementById('status').textContent.startsWith('Done')"
         await pg.wait_for_function(done, timeout=60000)
-        await pg.click("#dg-new"); await pg.click("#dg-new"); await pg.wait_for_timeout(300)
+        await ui.menu_click(pg, "#dg-new"); await ui.menu_click(pg, "#dg-new"); await pg.wait_for_timeout(300)
         await pg.select_option("#dg-add", "inst"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(200)
         await pg.select_option("#dgi-type", "aps"); await pg.wait_for_timeout(200)
         # draw from the APS to the source, as in the screenshot

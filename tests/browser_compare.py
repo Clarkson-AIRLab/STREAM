@@ -2,6 +2,7 @@
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "tests" / "data"
 ok = True
@@ -17,7 +18,7 @@ async def main():
         await pg.wait_for_function(done, timeout=60000)
         if await pg.is_visible('#rtabs [data-rtab="cmp"]'): await pg.click('#rtabs [data-rtab="cmp"]')
         check("card shown with one SMPS (inversions A and B)", await pg.is_visible("#cmpcard"))
-        await pg.select_option("#dg-tpl", "neutapps"); await pg.wait_for_timeout(500); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(500)
+        await ui.template(pg, "neutapps"); await pg.wait_for_timeout(500); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(500)
         opts = await pg.eval_on_selector_all("#cmp1 option", "os => os.map(o => o.textContent)")
         check("choices include SMPS and APS inversions and Truth", any("SMPS, inversion B" in o for o in opts) and any("APS, inversion B" in o for o in opts) and any("Truth" in o for o in opts), str(opts))
         sel = await pg.eval_on_selector("#cmp1", "s => s.options[s.selectedIndex].text") + " | " + await pg.eval_on_selector("#cmp2", "s => s.options[s.selectedIndex].text")
@@ -39,9 +40,10 @@ async def main():
         check("CSV has diameters, both instruments and ratio", text.splitlines()[1].startswith("diameter_nm") and len(text.splitlines()) > 10, text[:200])
         # no overlap: SMPS (up to ~600 nm) vs APS inversion only above 500 nm still overlaps slightly; check message when truly none
         # measured APS distribution becomes a choice
-        await pg.click("#viewToggle")
         await pg.locator('#dg-svg [data-node][aria-label^="APS,"]').first.click(); await pg.wait_for_timeout(300)
+        await ui.look(pg)
         await pg.select_option("#dg-mkind", "dist"); await pg.set_input_files("#dg-mfile", str(DATA / "aps_dist.csv")); await pg.wait_for_timeout(800)
+        await ui.close_look(pg)
         opts = await pg.eval_on_selector_all("#cmp1 option", "os => os.map(o => o.textContent)")
         check("measured APS distribution offered", any(o.startswith("Measured: APS") for o in opts), str(opts))
         await pg.select_option("#cmp1", "apsB"); await pg.select_option("#cmp2", "meas:aps"); await pg.wait_for_timeout(300)

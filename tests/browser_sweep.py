@@ -2,6 +2,7 @@
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 ROOT = Path(__file__).resolve().parent.parent
 ok = True
 def check(name, cond, extra=""):
@@ -14,7 +15,7 @@ async def main():
         await pg.goto("file://" + str(ROOT / "index.html")); await pg.evaluate("localStorage.clear()"); await pg.reload()
         done = "document.getElementById('status').textContent.startsWith('Done')"
         await pg.wait_for_function(done, timeout=60000)
-        await pg.select_option("#dg-tpl", "smps-optical"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000)
+        await ui.template(pg, "smps-optical"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000)
         await pg.click('#rtabs [data-rtab="sweep"]'); await pg.wait_for_timeout(300)
         check("Parametric study tab shows its panel", await pg.is_visible("#sweep-card") and not await pg.is_visible("#c1card"))
         check("defaults filled for refractive index", await pg.input_value("#swFrom") == "1.4" and await pg.input_value("#swTo") == "1.7")

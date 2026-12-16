@@ -6,6 +6,7 @@ offline. Run after `python3 build.py`:  python3 tests/browser_backend.py
 import asyncio, json, re, sys, tempfile
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 
 ROOT = Path(__file__).resolve().parent.parent
 html = (ROOT / "index.html").read_text()
@@ -66,7 +67,7 @@ async def main():
         await pg.click("#acct-name"); await pg.fill("#acct-rni", "S. Dhaniyala"); await pg.click("#acct-rn button"); await pg.wait_for_timeout(300)
         await pg.wait_for_function("document.getElementById('libstate').textContent.startsWith('Connected')", timeout=10000)
         check("signed in: can review", "you can review" in await pg.inner_text("#libstate"))
-        await pg.click("#viewToggle")
+        await ui.page(pg, "library")
         await pg.wait_for_selector("[data-review]", timeout=10000)
         check("contributor name shown", "Other user" in await pg.inner_text("#contribs"))
         await pg.click("[data-review]")
@@ -101,6 +102,7 @@ async def main():
         await pg.uncheck("#libMine")
         # measured data saved to the account from Fit to your data, then reopened
         await pg.evaluate("""() => { const UI = window.StreamUI; }""")
+        await ui.page(pg, "workspace"); await pg.click('#rtabs [data-rtab="fit"]'); await pg.wait_for_timeout(300)
         await pg.locator("[data-paste]").first.click(); await pg.wait_for_timeout(200)
         await pg.fill("#dataText", "d_nm\tdNdlogDp\n20\t100\n40\t300\n80\t200\n160\t50"); await pg.wait_for_timeout(500)
         await pg.click("#dataUse"); await pg.wait_for_timeout(200)
@@ -145,7 +147,6 @@ async def main():
         await pg.wait_for_function("document.getElementById('acct').textContent.includes('Other user')", timeout=20000)
         await pg.wait_for_function("document.getElementById('libstate').textContent.startsWith('Connected')", timeout=10000)
         check("non-editor: no review rights", "review" not in await pg.inner_text("#libstate"))
-        await pg.click("#viewToggle")
         await pg.wait_for_timeout(500)
         check("non-editor: does not see the private setup", "Test train" not in await pg.inner_text("#dg-saved"))
 
