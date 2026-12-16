@@ -28,7 +28,14 @@ async def main():
             if w == 1440:
                 await pg.click('#rtabs [data-rtab="cmp"]'); await pg.wait_for_timeout(200)
                 check("Compare tab shows the comparison", await pg.is_visible("#cmpcard") and not await pg.is_visible("#sumcard"))
+                dgs = (await pg.locator(".dg-canvas-card").bounding_box())["height"]
+                bx = await pg.locator(".split-row").bounding_box(); y = bx["y"] + 4; x = bx["x"] + bx["width"] / 2
+                await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x, y + 60); await pg.mouse.move(x, y + 100); await pg.mouse.up(); await pg.wait_for_timeout(300)
+                dgb = (await pg.locator(".dg-canvas-card").bounding_box())["height"]
+                check("dragging the handle resizes the diagram", dgb > dgs + 60, f"{dgs} -> {dgb}")
+                await pg.dblclick(".split-row"); await pg.wait_for_timeout(300)
                 await pg.click('#rtabs [data-rtab="cmp"]'); await pg.wait_for_timeout(300)
+                check("diagram keeps its size on the Compare tab", abs((await pg.locator(".dg-canvas-card").bounding_box())["height"] - dgs) < 3)
                 sc = await pg.locator("#cmpScatter svg").bounding_box()
                 check("compare charts get the whole results row", sc and sc["height"] >= 180 and not await pg.is_visible("#c1card"), str(sc))
                 await pg.click("#cmpRatio svg"); await pg.wait_for_timeout(300)
