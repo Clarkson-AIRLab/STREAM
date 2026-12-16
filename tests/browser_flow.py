@@ -4,6 +4,7 @@ units and tubing material. Run after `python3 build.py`:  python3 tests/browser_
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 
 ROOT = Path(__file__).resolve().parent.parent
 ok = True
@@ -37,17 +38,17 @@ async def main():
         # built-in templates: no false flow warnings
         for key in ["smps", "nano", "neutapps", "smps-optical", "wps"]:
             if not await pg.locator(f'#dg-tpl option[value="{key}"]').count(): continue
-            await pg.select_option("#dg-tpl", key); await pg.wait_for_timeout(400)
+            await ui.template(pg, key); await pg.wait_for_timeout(400)
             w = await pg.locator("#dg-path .warn.flow").count()
             check(f"template {key}: no flow warnings", w == 0, await pg.inner_text("#dg-path"))
 
         # new setup: source -> APS, drawn with Draw tubing
-        await pg.click("#dg-new"); await pg.click("#dg-new"); await pg.wait_for_timeout(300)
+        await ui.menu_click(pg, "#dg-new"); await ui.menu_click(pg, "#dg-new"); await pg.wait_for_timeout(300)
         await add(pg, "inst", "aps")
         await tube(pg, "Aerosol source", "APS")
         check("draw tubing connects two blocks", await pg.locator("#dg-svg .edge").count() == 1)
         check("no DMA needed", "Connect the aerosol source to an instrument" not in await pg.inner_text("#dg-path") and not await pg.is_disabled("#dg-apply"), await pg.inner_text("#dg-path"))
-        await pg.click("#dg-apply"); await pg.wait_for_timeout(300); await pg.wait_for_function(done, timeout=60000)
+        await pg.click("#run"); await pg.wait_for_timeout(300); await pg.wait_for_function(done, timeout=60000)
         check("Results hide the SMPS counts chart", await pg.evaluate("document.getElementById('c2card').hidden"))
         lg = await pg.inner_text("#lg1")
         check("Results show the APS without SMPS inversions", "APS" in lg and "SMPS, inversion" not in lg, lg)
@@ -85,15 +86,15 @@ async def main():
         # units and material on a tube
         await pg.evaluate("document.querySelector('#dg-svg .edgehit').dispatchEvent(new MouseEvent('click', {bubbles: true}))"); await pg.wait_for_timeout(200)
         await pg.fill("#dge-length_m", "1.5"); await pg.wait_for_timeout(200)
-        await pg.select_option("#dg-u-len", "cm"); await pg.wait_for_timeout(300)
+        await ui.units(pg, "#dg-u-len", "cm"); await pg.wait_for_timeout(300)
         check("length shown in cm after switching units", await pg.input_value("#dge-length_m") == "150")
         check("tube label uses cm", "150 cm" in await pg.evaluate("document.getElementById('dg-svg').textContent"))
         await pg.fill("#dge-length_m", "200"); await pg.wait_for_timeout(200)
-        await pg.select_option("#dg-u-len", "m"); await pg.wait_for_timeout(300)
+        await ui.units(pg, "#dg-u-len", "m"); await pg.wait_for_timeout(300)
         check("typed cm stored as metres", await pg.input_value("#dge-length_m") == "2")
-        await pg.select_option("#dg-u-flow", "cm³/s"); await pg.wait_for_timeout(300)
+        await ui.units(pg, "#dg-u-flow", "cm³/s"); await pg.wait_for_timeout(300)
         check("flow shown in cm³/s", "33.333 cm³/s leaves through the exhaust" in await pg.inner_text("#dg-path"), await pg.inner_text("#dg-path"))
-        await pg.select_option("#dg-u-flow", "L/min")
+        await ui.units(pg, "#dg-u-flow", "L/min")
         await pg.select_option("#dge-material", "tygon"); await pg.wait_for_timeout(300)
         check("non-conductive tubing note", "static charge" in await pg.inner_text("#dge-matnote"))
         check("non-conductive tube drawn dashed", await pg.locator("#dg-svg .edge.nonconductive").count() == 1)

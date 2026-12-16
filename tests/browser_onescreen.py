@@ -2,6 +2,7 @@
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 ROOT = Path(__file__).resolve().parent.parent
 ok = True
 def check(name, cond, extra=""):
@@ -16,7 +17,7 @@ async def main():
             await pg.goto("file://" + str(ROOT / "index.html")); await pg.evaluate("localStorage.clear()"); await pg.reload()
             done = "document.getElementById('status').textContent.startsWith('Done')"
             await pg.wait_for_function(done, timeout=60000)
-            await pg.select_option("#dg-tpl", "smps-optical"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(500)
+            await ui.template(pg, "smps-optical"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(500)
             for sel in ["#dg-svg", "#dg-inspector", "#run", "#c1 svg", "#summary"]:
                 box = await pg.locator(sel).first.bounding_box()
                 check(f"{w}×{h}: {sel} fully on screen", box and box["y"] >= 0 and box["y"] + min(box["height"], 40) <= h, str(box))
@@ -56,8 +57,28 @@ async def main():
                 await pg.click('#summary [data-inv="B"]'); await pg.wait_for_timeout(200)
                 check("inversion B from the summary table: same as Truth", "same as Truth" in await pg.inner_text("#inv-intro"))
                 await pg.click("#invClose")
-                await pg.click("#viewToggle"); await pg.wait_for_timeout(300)
-                check("detailed view still scrolls as a long page", await pg.evaluate("document.documentElement.scrollHeight") > 3000 and await pg.is_visible("#cmpcard") and await pg.is_visible("#sumcard"))
+                await ui.page(pg, "models")
+                check("Models page: the model table, no workspace", await pg.is_visible("#models") and not await pg.is_visible("#ws"))
+                await ui.page(pg, "about")
+                check("About page holds sources, contact and feedback", await pg.is_visible("#sources") and await pg.is_visible("#feedback") and not await pg.is_visible("#library"))
+                await pg.click("#helpBtn"); await pg.click('#helpMenu a[href="#contact"]'); await pg.wait_for_timeout(300)
+                check("Help → Contact opens About at Contact", await pg.is_visible("#contact") and await pg.evaluate("(() => { const r = document.getElementById('contact').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight && scrollY > 0; })()"))
+                await ui.page(pg, "workspace")
+                check("back on the workspace, results redrawn", await pg.is_visible("#c1 svg") and await pg.is_visible("#dg-svg"))
+                await pg.click("#helpBtn"); await pg.click('[data-help="tour"]'); await pg.wait_for_timeout(200)
+                check("tour opens at step 1 (Setup menu)", "Pick or build a setup" in await pg.inner_text(".tour-pop"))
+                for _ in range(3): await pg.click(".tour-pop .primary"); await pg.wait_for_timeout(150)
+                check("tour reaches step 4 (results and analyses)", "Results and analyses" in await pg.inner_text(".tour-pop"))
+                await pg.click(".tour-pop .primary"); await pg.wait_for_timeout(150)
+                check("tour closes and is remembered", await pg.locator(".tour-pop").count() == 0 and await pg.evaluate("localStorage.getItem('stream.tour.v1')") == "done")
+                await pg.locator("#dg-svg [data-node]").nth(3).dblclick(); await pg.wait_for_timeout(400)
+                check("double-click a block: Look inside opens with its probe", await pg.evaluate("document.getElementById('blockDlg').open") and await pg.is_visible("#dg-pc svg"))
+                await ui.close_look(pg)
+                await pg.fill("#temp", "25"); await pg.dispatch_event("#temp", "change"); await pg.wait_for_timeout(100)
+                await pg.locator("#dg-svg [data-node]").nth(0).click(); await pg.fill("#dgi-label", "Source X"); await pg.wait_for_timeout(200)
+                check("unrun diagram changes mark the Run button", "•" in await pg.inner_text("#run"))
+                await pg.click("#run"); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(200)
+                check("Run applies them and clears the mark", "•" not in await pg.inner_text("#run"))
             await pg.close()
         await b.close()
 asyncio.run(main()); sys.exit(0 if ok else 1)
