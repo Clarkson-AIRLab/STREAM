@@ -19,7 +19,11 @@ async def main():
         await pg.select_option("#dg-add", "inst"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(300)
         src = pg.locator('#dg-svg [data-node][aria-label^="Aerosol source"]'); inst = pg.locator('#dg-svg [data-node][aria-label^="CPC"]')
         check("source: output circle only", await src.locator("[data-port]").count() == 1 and await src.locator("[data-port-in]").count() == 0)
-        check("instrument: input and output circles", await inst.locator("[data-port-in]").count() == 1 and await inst.locator("[data-port]").count() == 1)
+        check("instrument: input circle, no output circle", await inst.locator("[data-port-in]").count() == 1 and await inst.locator("[data-port]").count() == 0)
+        await pg.select_option("#dg-add", "imp"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(300)
+        imp = pg.locator('#dg-svg [data-node][aria-label^="Impactor"]')
+        check("impactor (air passes through): input and output circles", await imp.locator("[data-port-in]").count() == 1 and await imp.locator("[data-port]").count() == 1)
+        await imp.locator("rect.box").click(); await pg.click("#dgi-del"); await pg.wait_for_timeout(300)
         # a click with 2 px of jitter still selects the block (big screen: that is well under one diagram unit... or more)
         await pg.click("#dg-svg", position={"x": 5, "y": 5}); await pg.wait_for_timeout(200)
         bx = await inst.locator("rect.box").bounding_box(); x, y = bx["x"] + bx["width"] / 2, bx["y"] + bx["height"] / 2

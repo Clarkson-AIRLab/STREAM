@@ -135,6 +135,7 @@
   //   diluter       gives inlet flow × dilution factor
   //   splitter      sends each outlet what it draws; with an exhaust line the rest leaves there
   //   other blocks  pass on what arrives
+  const NO_OUT = ["cpc", "aps", "ops", "opc", "sensor", "electrometer"];   // no outlet circle (see render)
   const SINKS = ["cpc", "aps", "ops", "opc", "sensor", "electrometer", "filter", "pump"];
   const FIXED = ["dma", "aac", "cpma", "apm"];
   function defaultIn(n) {
@@ -415,7 +416,9 @@
       const t1 = el("text", { class: "t1", x: 10, y: 19 }, grp); t1.textContent = n.label.length > 19 ? n.label.slice(0, 18) + "…" : n.label;
       const t2 = el("text", { class: "t2", x: 10, y: 35 }, grp); t2.textContent = (T.label.toUpperCase() + (T.sim === "no" ? " · NOT SIMULATED" : T.sim === "pass" ? " · PASS-THROUGH" : "")).slice(0, 26);
       if (n.type !== "source") el("circle", { class: "port in", cx: 0, cy: NH / 2, r: 6, "data-port-in": n.id }, grp);
-      el("circle", { class: "port", cx: NW, cy: NH / 2, r: 6, "data-port": n.id }, grp);
+      // instruments and sensors take air in and give none out (their exhaust isn't part of the setup), so they get
+      // no outlet circle, unless a tube already leaves one (e.g. to an external pump)
+      if (!NO_OUT.includes(n.type) || g.edges.some((e) => e.from === n.id)) el("circle", { class: "port", cx: NW, cy: NH / 2, r: 6, "data-port": n.id }, grp);
       grp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select({ kind: "node", id: n.id }); } });
     });
     renderPath(pl);
