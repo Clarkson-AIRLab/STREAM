@@ -17,4 +17,15 @@ page = (page.replace("/*BACKEND*/", backend)
             .replace("<!--DIAGRAM_HTML-->", (src / "diagram.html").read_text())
             .replace("/*DIAGRAM_JS*/", diagram_js))
 (here / "index.html").write_text(page)
+# pages for the Claude connector: instructions, and the OAuth consent page Supabase Auth sends people to
+import json as _json
+cfg = _json.loads((here / "supabase" / "project.json").read_text())
+css = (src / "pages" / "shared.css").read_text()
+mcp_url = cfg["url"].rstrip("/") + "/functions/v1/stream-mcp"
+(here / "claude.html").write_text((src / "pages" / "claude.html").read_text().replace("/*CSS*/", css).replace("/*MCP_URL*/", mcp_url))
+(here / "oauth").mkdir(exist_ok=True)
+(here / "oauth" / "consent.html").write_text((src / "pages" / "consent.html").read_text().replace("/*CSS*/", css)
+    .replace("/*CONFIG*/", _json.dumps({"url": cfg["url"], "publishable_key": cfg["publishable_key"]})))
+# the Claude connector runs the same engine
+(here / "supabase" / "functions" / "stream-mcp" / "engine.js").write_text(engine)
 print("wrote index.html", len(page), "bytes")

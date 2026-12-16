@@ -88,11 +88,13 @@ async def main():
 
         # save a setup, private by default
         check("share box shown when signed in", not await pg.evaluate("document.getElementById('dg-share-wrap').hidden"))
+        await pg.wait_for_function("document.getElementById('status').textContent.startsWith('Done')", timeout=60000)
         await pg.evaluate("""() => { document.getElementById('dg-name').value = 'Test train'; document.getElementById('dg-saveform').requestSubmit(); }""")
         await pg.wait_for_function("document.getElementById('dg-savemsg').textContent.startsWith('Saved')", timeout=10000)
         check("setup saved privately", (await pg.inner_text("#dg-savemsg")) == "Saved. Only you can see it.")
         db = json.loads(await pg.evaluate("localStorage.getItem('fake_db')"))
         check("setup stored with its graph", db["setups"] and db["setups"][0]["visibility"] == "private" and db["setups"][0]["config"]["graph"]["nodes"])
+        check("setup stored with a runnable job for the Claude connector", db["setups"][0]["config"]["job"]["params"]["qa"] > 0 and db["setups"][0]["config"]["job"]["measured"] is None)
         await pg.wait_for_function("document.getElementById('dg-saved').textContent.includes('Test train')", timeout=10000)
         check("saved setup listed", True)
 

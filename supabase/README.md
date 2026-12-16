@@ -82,3 +82,15 @@ PGHOST=localhost PGUSER=postgres sh supabase/tests/run_local.sh
 
 It loads a small stand-in for Supabase's own schemas, runs the migration, and
 checks 18 access rules (ending `ALL ACCESS CHECKS PASSED`).
+
+## Claude connector (`functions/stream-mcp`)
+
+An MCP server for Claude (custom connector URL: `https://nsqwcgivsbbscwpmakev.supabase.co/functions/v1/stream-mcp`).
+
+- **Sign-in:** OAuth 2.1 through Supabase Auth. The client finds the authorization server from `/.well-known/oauth-protected-resource`; people approve on `oauth/consent.html` on the website. Each request carries the user's own token, so row-level security applies as on the website.
+- **Tools:** `list_setups`, `describe_setup`, `simulate`, `predict_instruments`, `parametric_study`, `fit_data`, `list_library`, `get_library_entry`, `list_streams`, `get_scans`, `save_setup`, `add_library_entry`.
+- **CPU limit:** edge functions get 2 s of CPU per request, so heavy work is split. The function calls itself (`x-stream-compute`, same user token) for each instrument of a simulation, each step of a study and each property set of a fit (engine `job.part` and `retrieve({evalTheta})`).
+- **Generated files:** `engine.js` is copied from `src/engine.js` by `build.py`. `templates.ts` comes from `make_templates.py`; re-run it after changing templates.
+- **Local test:** `STREAM_MCP_TEST=1 SUPABASE_URL=https://example.supabase.co SUPABASE_ANON_KEY=x deno run -A supabase/tests/stream_mcp_test.ts`
+- **Deploy:** `supabase functions deploy stream-mcp --no-verify-jwt`. Alternatively, deploy a one-line `index.ts` that imports this file from a pinned commit on raw.githubusercontent.com; Supabase bundles remote imports at deploy time.
+- **Dashboard settings it needs:** Authentication → OAuth Server: enabled, authorization path `/oauth/consent`, dynamic client registration on.

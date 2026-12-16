@@ -892,7 +892,10 @@ Rules:
     const graph = { nodes: st.graph.nodes.map((n) => ({ id: n.id, type: n.type, label: n.label, x: Math.round(n.x), y: Math.round(n.y), params: n.params, userTF: n.userTF || null, meas: measOf(n).length ? measOf(n) : null })), edges: st.graph.edges.map((e) => Object.assign({}, e, { userTF: e.userTF || null, meas: measOf(e).length ? measOf(e) : null, exp: undefined })) };
     try {
       const share = !!(window.STREAM_BACKEND && $("dg-share").checked);
-      await db.collection("setups").add({ name: name.slice(0, 80), graph, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
+      // a ready-to-run copy of the simulation, for the Claude connector (the diagram is what the website reopens)
+      const lr = window.StreamUI && window.StreamUI.getLastRun && window.StreamUI.getLastRun();
+      const job = lr && lr.job ? Object.assign(JSON.parse(JSON.stringify(lr.job)), { measured: null }) : null;
+      await db.collection("setups").add({ name: name.slice(0, 80), graph, job, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
       m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and shared with everyone." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
       setSource("Saved · " + name);
     } catch (err) {
@@ -1685,6 +1688,7 @@ Rules:
 
   // ------------------------------------------------------------ used by the fit panel: put a fitted aerosol on the source block
   window.StreamDiagram = {
+    getGraph() { return st.graph ? JSON.parse(JSON.stringify(st.graph)) : null; },
     setSourceAerosol(a) {
       const s0 = st.graph && st.graph.nodes.find((x) => x.type === "source"); if (!s0) return;
       const P4 = (v) => (v == null || !isFinite(v) ? null : +(+v).toPrecision(4));

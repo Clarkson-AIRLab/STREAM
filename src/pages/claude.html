@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use STREAM in Claude</title>
+<meta name="description" content="Connect STREAM, the aerosol measurement-train simulator, to Claude: simulations, parametric studies and fits from a chat.">
+<style>/*CSS*/</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./">STREAM</a>
+  <div class="eyebrow">Simulator of Train Response for Evaluating Aerosol Measurements</div>
+  <h1>Use STREAM in Claude</h1>
+  <p>STREAM simulates how a sampling train and its instruments (SMPS, APS, optical spectrometers) see an aerosol, and how inversion choices change the size distributions you report. With the STREAM connector, you can ask Claude to run those simulations, compare instruments, vary aerosol properties, and fit refractive index, density, shape factor or hygroscopicity to your own data, all from a chat.</p>
+  <p class="note">STREAM is a research prototype from the Clarkson University AIRLab and has not been validated. Check results that matter against measurements.</p>
+
+  <h2>1. Add the connector (once)</h2>
+  <div class="card">
+    <ol>
+      <li>In Claude (claude.ai or the Claude desktop app), open <b>Customize → Connectors</b>.</li>
+      <li>Click <b>+ Add</b>, then <b>Add custom connector</b>.</li>
+      <li>Name it <b>STREAM</b> and paste this URL:
+        <div class="url" style="margin:.5rem 0"><code id="u">/*MCP_URL*/</code><button type="button" class="ghost" id="cp">Copy</button></div></li>
+      <li>Click <b>Add</b>, then <b>Connect</b>. A STREAM page opens: sign in with GitHub or an email link (no password needed), then click <b>Allow</b>.</li>
+    </ol>
+    <p class="small muted">Custom connectors work on every Claude plan; the Free plan allows one. On a Team or Enterprise plan, an owner may need to add the connector for the organization first (Organization settings → Connectors), after which you click <b>Connect</b>.</p>
+  </div>
+
+  <h2>2. Ask Claude</h2>
+  <p>Start a new chat. If Claude doesn't use STREAM on its own, mention it ("use STREAM") or switch it on under the <b>+</b> menu → Connectors. Some things to try:</p>
+  <div class="card">
+    <ul>
+      <li>"List the STREAM setups and describe the SMPS + UHSAS, POPS, CMASS one."</li>
+      <li>"Simulate the default SMPS setup for a 100 nm, σg 1.6 ammonium sulfate aerosol. How far off are inversions A and B, and why?"</li>
+      <li>"In the SMPS + optical setup, vary the refractive index from 1.40 to 1.70. Which instruments are sensitive, and by how much does the UHSAS median diameter shift?"</li>
+      <li>"How would the APS and the SMPS disagree for soot-like particles with shape factor 1.5 and density 1200?"</li>
+      <li>"Here are my SMPS and UHSAS distributions [paste a table]. Fit the refractive index and tell me how well it's constrained."</li>
+      <li>"Show me the last 10 scans from my APS stream and summarize how the concentration changed."</li>
+      <li>"Save this setup with a refractive index of 1.45 as 'Lab chamber, oil' so I can open it on the website."</li>
+    </ul>
+  </div>
+
+  <h2>What Claude can do with it</h2>
+  <ul>
+    <li><b>Simulate</b> a setup end to end: losses in the line, charging, DMA, CPC, APS and optical counting, with inversions A (simpler models) and B (current models).</li>
+    <li><b>Predict</b> what each instrument would report, and run <b>parametric studies</b> over refractive index, absorption, density, shape factor, κ, humidity or the size distribution.</li>
+    <li><b>Fit</b> measured distributions from several instruments at once, with uncertainty ranges and a warning when the data can't pin a property down.</li>
+    <li><b>Read</b> your saved setups, the model library and your live instrument streams, and <b>save</b> setups or add measured curves to the library.</li>
+  </ul>
+  <p class="small muted">Claude acts as you: it sees only what your STREAM account can see. Setups it saves are private unless you ask it to share them. Simulations take a few seconds; fits up to about a minute and a half.</p>
+
+  <h2>Questions</h2>
+  <p>Use the website: <a href="./">STREAM</a> (Feedback, or Contact us). To disconnect, remove the connector in Claude's Customize → Connectors.</p>
+</main>
+<script>
+  document.getElementById("cp").onclick = () => { navigator.clipboard.writeText(document.getElementById("u").textContent).then(() => { document.getElementById("cp").textContent = "Copied"; }); };
+</script>
+</body>
+</html>
