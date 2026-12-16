@@ -348,7 +348,17 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 .contact-grid a { color: var(--accent); overflow-wrap: anywhere; }
 @media (max-width: 560px) { nav.site { margin-inline: -16px; padding: 0 16px; gap: 8px; } nav.site ul { -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent); padding-right: 24px; } }
 .acct { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.acct-name { font-size: 13px; color: var(--muted, #555); }
+.acct-name { font-size: 0.8rem; color: var(--muted, #555); }
+#acct { position: relative; }
+.acct-name.linkish { all: unset; cursor: pointer; font-size: 0.8rem; color: var(--ink-2, #444); border-bottom: 1px dotted var(--ink-3); }
+.acct-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 21rem; background: var(--paper, #fff); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 0.9rem; display: grid; gap: 0.5rem; text-align: left; }
+.acct-pop[hidden] { display: none; }
+.acct-pop form { display: grid; gap: 0.5rem; }
+.acct-pop .fl { display: grid; gap: 0.2rem; font-size: 0.8rem; }
+.acct-pop input { width: 100%; box-sizing: border-box; }
+.acct-pop .acct-or { font-size: 0.75rem; color: var(--ink-3); text-align: center; }
+.acct-pop .delta, .acct-pop .formmsg { margin: 0; font-size: 0.75rem; }
+.acct-rn { display: inline-flex; gap: 0.3rem; } .acct-rn input { width: 12rem; }
 .streams-dlg { max-width: 640px; width: calc(100% - 32px); border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 18px 20px; }
 .streams-dlg::backdrop { background: rgba(0,0,0,.35); }
 .streams-dlg textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; width: 100%; }
@@ -1516,7 +1526,7 @@ window.STREAM_SITE = {
       msg(msgId, "Added. It now appears in the model lists, marked unreviewed.");
       form.reset();
     } catch (e) {
-      msg(msgId, e && e.code === "not_signed_in" ? "Sign in with GitHub (top of the page) to contribute." : e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
+      msg(msgId, e && e.code === "not_signed_in" ? "Sign in (top of the page, with GitHub or email) to contribute." : e && e.code === "invalid_argument" ? "Your access level doesn't allow adding to the library. Ask the owner for Contributor access." :
         e && e.code === "quota_exceeded" ? "The library is full. Ask an editor to remove old entries." : "Couldn't save. Try again in a moment.", true);
     }
   }

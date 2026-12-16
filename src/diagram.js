@@ -896,7 +896,7 @@ Rules:
       m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and shared with everyone." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
       setSource("Saved · " + name);
     } catch (err) {
-      m.textContent = err && err.code === "not_signed_in" ? "Sign in with GitHub (top of the page) to save setups." : err && err.code === "invalid_argument" ? "Your access level doesn't allow saving. Ask the owner for Contributor access." : err && err.code === "quota_exceeded" ? "The library is full. Remove an old setup first." : "Couldn't save. Try again in a moment.";
+      m.textContent = err && err.code === "not_signed_in" ? "Sign in (top of the page, with GitHub or email) to save setups." : err && err.code === "invalid_argument" ? "Your access level doesn't allow saving. Ask the owner for Contributor access." : err && err.code === "quota_exceeded" ? "The library is full. Remove an old setup first." : "Couldn't save. Try again in a moment.";
       m.className = "formmsg err";
     }
   });
