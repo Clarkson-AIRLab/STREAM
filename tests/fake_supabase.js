@@ -7,8 +7,9 @@ var supabase = (function () {
     profiles: [{ id: "u-sd", display_name: "S. Dhaniyala" }, { id: "u-x", display_name: "Other user" }],
     editors: [{ user_id: "u-sd" }],
     library_entries: [{ id: "l1", owner: "u-x", kind: "contrib", name: "CPC 3756 NaCl", body: { kind: "data", component: "cpc_eff", x: [2, 3, 5, 10], y: [0.1, 0.4, 0.9, 1] }, reviewed: false, visibility: "public", created_at: "2026-12-10T10:00:00Z" }],
-    setups: [], streams: [],
+    setups: [], streams: [], feedback: [],
   };
+  if (!DB.feedback) DB.feedback = [];
   var calls = (window.__fakeCalls = []);
   function save() { localStorage.setItem("fake_db", JSON.stringify(DB)); }
   var n = 0; function uid() { n += 1; return "id-" + Date.now() + "-" + n; }
@@ -33,7 +34,10 @@ var supabase = (function () {
     var self = this, t = DB[this.t], u = me();
     calls.push(this.op + ":" + this.t);
     var res;
-    if (this.op === "insert") {
+    if (this.op === "insert" && this.t === "feedback") {   // anyone may send feedback, signed in or not
+      this.rows.forEach(function (r) { t.push(Object.assign({ id: uid(), user_id: u, created_at: new Date().toISOString(), handled: false }, r)); });
+      save(); res = { data: null, error: null };
+    } else if (this.op === "insert") {
       if (!u) res = { data: null, error: { code: "42501", message: "not signed in" } };
       else {
         this.rows.forEach(function (r) { t.push(Object.assign({ id: uid(), owner: u, created_at: new Date().toISOString(), reviewed: false }, r)); });
