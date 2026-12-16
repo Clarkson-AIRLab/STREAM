@@ -468,6 +468,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
 #dg-svg .node text.t2 { font: 400 9.5px var(--f-mono); fill: var(--ink-3); letter-spacing: 0.04em; }
 #dg-svg .node { cursor: grab; }
 #dg-svg .port { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; cursor: crosshair; }
+#dg-svg .port.in { fill: var(--accent-soft); }
+#dg-svg .port:hover { stroke-width: 2.5; }
 #dg-svg .drag-line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; fill: none; }
 #dg-svg .node:focus-visible rect.box { stroke: var(--accent); stroke-width: 2.5; }
 .dg-path { font-size: 0.8rem; color: var(--ink-2); display: grid; gap: 4px; }
@@ -4746,14 +4748,16 @@ window.STREAM_SITE = {
   const svg = $("dg-svg");
   const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v)); if (parent) parent.appendChild(e); return e; };
   const edgeLabel = (e) => [e.length_m ? fmtQty(e.length_m, "len") : "", e.id_mm ? `⌀${fmtQty(e.id_mm, "dia")}` : "", +e.bends ? `${+e.bends} bend${+e.bends > 1 ? "s" : ""}` : "", e.flow_lpm ? fmtQty(e.flow_lpm, "flow") : ""].filter(Boolean).join(" · ");
+  // every tube leaves a block's output circle (right edge) and enters the next block's input circle (left edge);
+  // when the next block is behind or level with it, the curve swings out and around
   function curve(a, b) {
-    const x1 = a.x + NW / 2, y1 = a.y, x2 = b.x - NW / 2, y2 = b.y;
-    if (x2 > x1 + 20) { const mx = (x1 + x2) / 2; return { d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 }; }
-    // backward or vertical: go from bottom of a to top of b, or around
-    const ax = a.x, ay = a.y + (b.y > a.y ? NH / 2 : -NH / 2), bx = b.x, by = b.y + (b.y > a.y ? -NH / 2 : NH / 2);
-    const my = (ay + by) / 2;
-    return { d: `M${ax},${ay} C${ax},${my} ${bx},${my} ${bx},${by}`, mx: (ax + bx) / 2, my };
+    const x1 = a.x + NW / 2 + 6, y1 = a.y, x2 = b.x - NW / 2 - 7, y2 = b.y;
+    const k = Math.max(40, Math.abs(x2 - x1) / 2, x2 < x1 ? Math.min(160, Math.abs(y2 - y1) / 2 + 40) : 0);
+    const d = `M${x1},${y1} C${x1 + k},${y1} ${x2 - k},${y2} ${x2},${y2}`;
+    // label near the middle of the curve (cubic at t = 0.5)
+    return { d, mx: 0.125 * x1 + 0.375 * (x1 + k) + 0.375 * (x2 - k) + 0.125 * x2, my: (y1 + y2) / 2 };
   }
+
   // in the compact view the drawing is fitted to the blocks; the detailed view keeps the full canvas
   function fitView() {
     if (!document.body.classList.contains("compact")) { svg.style.width = svg.style.height = ""; svg.setAttribute("viewBox", "0 0 960 420"); return; }
@@ -4775,9 +4779,9 @@ window.STREAM_SITE = {
   function render() {
     const g = st.graph; svg.innerHTML = ""; fitView();
     const defs = el("defs", {}, svg);
-    const mkr = el("marker", { id: "dg-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, defs);
+    const mkr = el("marker", { id: "dg-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "8", markerHeight: "8", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", fill: "var(--ink-3)" }, mkr);
-    const mkr2 = el("marker", { id: "dg-arrow2", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, defs);
+    const mkr2 = el("marker", { id: "dg-arrow2", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "8", markerHeight: "8", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", fill: "var(--accent)" }, mkr2);
     if (st.image && $("dg-trace").checked) el("image", { href: st.image, x: 0, y: 0, width: VW, height: VH, preserveAspectRatio: "xMidYMid meet", opacity: "0.28" }, svg);
     const pl = plan(g);
@@ -4805,6 +4809,7 @@ window.STREAM_SITE = {
       el("rect", { class: "box", width: NW, height: NH, rx: 5 }, grp);
       const t1 = el("text", { class: "t1", x: 10, y: 19 }, grp); t1.textContent = n.label.length > 19 ? n.label.slice(0, 18) + "…" : n.label;
       const t2 = el("text", { class: "t2", x: 10, y: 35 }, grp); t2.textContent = (T.label.toUpperCase() + (T.sim === "no" ? " · NOT SIMULATED" : T.sim === "pass" ? " · PASS-THROUGH" : "")).slice(0, 26);
+      if (n.type !== "source") el("circle", { class: "port in", cx: 0, cy: NH / 2, r: 6, "data-port-in": n.id }, grp);
       el("circle", { class: "port", cx: NW, cy: NH / 2, r: 6, "data-port": n.id }, grp);
       grp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select({ kind: "node", id: n.id }); } });
     });
@@ -4836,23 +4841,26 @@ window.STREAM_SITE = {
   function nodeAt(pt) { return st.graph.nodes.find((n) => Math.abs(pt.x - n.x) <= NW / 2 && Math.abs(pt.y - n.y) <= NH / 2); }
   let drag = null;
   svg.addEventListener("pointerdown", (ev) => {
-    const port = ev.target.closest("[data-port]"), node = ev.target.closest("[data-node]");
-    if (port) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === port.dataset.port); drag = { kind: "link", from: n, line: el("path", { class: "drag-line" }, svg) }; svg.setPointerCapture(ev.pointerId); return; }
-    if (node) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === node.dataset.node); const pt = svgPt(ev); drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false }; svg.setPointerCapture(ev.pointerId); }
+    const port = ev.target.closest("[data-port]"), portIn = ev.target.closest("[data-port-in]"), node = ev.target.closest("[data-node]");
+    if (port || portIn) { ev.preventDefault(); const id = port ? port.dataset.port : portIn.dataset.portIn, n = st.graph.nodes.find((x) => x.id === id);
+      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; svg.setPointerCapture(ev.pointerId); return; }
+    if (node) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === node.dataset.node); const pt = svgPt(ev);
+      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; svg.setPointerCapture(ev.pointerId); }
   });
   svg.addEventListener("pointermove", (ev) => {
     if (!drag) return; const pt = svgPt(ev);
     if (drag.kind === "move") {
-      const nx = Math.min(Math.max(pt.x - drag.dx, NW / 2), VW - NW / 2), ny = Math.min(Math.max(pt.y - drag.dy, NH / 2), VH - NH / 2);
-      if (Math.abs(nx - drag.n.x) + Math.abs(ny - drag.n.y) > 1) drag.moved = true;
-      drag.n.x = nx; drag.n.y = ny; if (drag.moved) render();
-    } else { const a = drag.from; drag.line.setAttribute("d", `M${a.x + NW / 2},${a.y} L${pt.x},${pt.y}`); }
+      // a click is not a drag: moving less than 5 screen pixels keeps the block where it was and selects it
+      if (!drag.moved && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 5) return;
+      drag.moved = true;
+      drag.n.x = Math.min(Math.max(pt.x - drag.dx, NW / 2), VW - NW / 2); drag.n.y = Math.min(Math.max(pt.y - drag.dy, NH / 2), VH - NH / 2); render();
+    } else { const a = drag.from, ax = drag.into ? a.x - NW / 2 : a.x + NW / 2; drag.line.setAttribute("d", `M${ax},${a.y} L${pt.x},${pt.y}`); }
   });
   svg.addEventListener("pointerup", (ev) => {
     if (!drag) return; const d = drag; drag = null;
     if (d.kind === "move") { if (!d.moved) { if (st.drawTube) tubeClick(d.n); else select({ kind: "node", id: d.n.id }); } else changed(false); return; }
     const target = nodeAt(svgPt(ev)); d.line.remove();
-    if (target && target.id !== d.from.id) connect(d.from.id, target.id); else render();
+    if (target && target.id !== d.from.id) { if (d.into) connect(target.id, d.from.id); else connect(d.from.id, target.id); } else render();
   });
   svg.addEventListener("click", (ev) => { if (ev.target === svg) { st.sel = null; render(); inspect(); scheduleProbe(); } });
   // "Draw tubing": click the block a tube starts from, then the block it goes to
@@ -5051,7 +5059,15 @@ window.STREAM_SITE = {
         $("dg-applymsg").textContent = `${n.label} is now ${/^[AEIOU]/i.test(shown) ? "an" : "a"} ${shown}; its settings were reset to that type's defaults.` + (back.length ? " Some of its tubes now point the wrong way; see the note under the diagram." : "");
         $("dg-applymsg").className = "formmsg";
       });
-      if ($("dgi-type")) $("dgi-type").addEventListener("change", (e) => { if (n.label === T.label) n.label = TYPES[e.target.value].label; n.type = e.target.value; n.params = Object.assign(defaults(n.type), n.params); changed(true); });
+      if ($("dgi-type")) $("dgi-type").addEventListener("change", (e) => {
+        const to = e.target.value, keep = {}, def = defaults(to);
+        // carry over only settings the new type also has, except the instrument model (a CPC model isn't an APS model)
+        Object.keys(def).forEach((k) => { if (k !== "model" && n.params && n.params[k] != null && n.params[k] !== "") keep[k] = n.params[k]; });
+        if (n.label === T.label) n.label = TYPES[to].label;
+        n.type = to; n.params = Object.assign(def, keep); n.flow = {}; delete n.userTF;
+        changed(true);
+        $("dg-applymsg").textContent = `${n.label} is now ${/^[aeiou]/i.test(TYPES[to].label) ? "an" : "a"} ${TYPES[to].label}. Run simulation to update the results.`;
+      });
       box.querySelectorAll("[data-p]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
         const p = T.params.find((x) => x.key === inp.dataset.p);
         n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : fromDisp(parseFloat(inp.value), qtyOf(p.unit, p.key))) : inp.value;
