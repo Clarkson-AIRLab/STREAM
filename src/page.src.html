@@ -129,6 +129,21 @@ table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
 .fitrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; }
 .fitrow b { min-width: 9em; }
 .fitrow .delta { margin: 0; }
+.fitrow.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.data-dlg textarea { width: 100%; font-family: var(--f-mono); font-size: 0.8rem; box-sizing: border-box; }
+.data-dlg.drop { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.data-dlg .data-cols { align-items: end; }
+.data-dlg #dataPrev { height: 16rem; }
+.data-dlg #dataPrev > svg { width: 100%; height: 100%; display: block; }
+.digi-dlg .digi-bar { align-items: end; }
+.digi-dlg .digi-bar input[type=number] { width: 6rem; }
+.digi-wrap { flex: 1 1 0; min-height: 0; overflow: auto; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+.digi-wrap canvas { display: block; cursor: crosshair; max-width: 100%; }
+#digiStep b { color: var(--accent); }
+.fit-right .fitcharts { display: grid; gap: 0.5rem; }
+.sweep-bar, .sweep-show { align-items: end; }
+.sweep-bar input[type=number] { width: 6rem; }
+#swTable td.cur, #swTable th.cur { font-weight: 600; }
 .sharebox { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
 .fittable td.num { text-align: right; }
 .fittable { margin-bottom: 14px; }
@@ -228,7 +243,22 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact [data-rpanel]:not(.on) { display: none; }
   body.compact [data-rpanel] .chart { height: 240px; }
   /* Compare instruments takes the whole results row: two charts side by side, the numbers on the right */
-  body.compact #results.cmpmode #c1card { display: none !important; }
+  body.compact #results.cmpmode #c1card, body.compact #results.fitmode #c1card, body.compact #results.sweepmode #c1card { display: none !important; }
+  body.compact #results.sweepmode #sweep-card.on { grid-column: 1 / -1; grid-row: 2; display: grid; overflow: hidden; grid-template-columns: minmax(22rem, 0.7fr) minmax(0, 1.6fr); gap: 1rem; }
+  body.compact #results.sweepmode #sweep-card > .fit-left { overflow: auto; min-height: 0; }
+  body.compact #results.sweepmode #sweep-card > .fit-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  body.compact #results.sweepmode #sweep-card > .fit-right[hidden] { display: flex !important; visibility: hidden; }
+  body.compact #results.sweepmode #sweep-card .fitcharts { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  body.compact #results.sweepmode #sweep-card .chart { min-height: 0; height: auto; max-width: none; }
+  /* Fit to your data: inputs on the left, data and fit charts on the right */
+  body.compact #results.fitmode #fit-card.on { grid-column: 1 / -1; grid-row: 2; display: grid; overflow: hidden; grid-template-columns: minmax(24rem, 0.85fr) minmax(0, 1.4fr); gap: 1rem; }
+  body.compact #results.fitmode #fit-card > .fit-left { overflow: auto; min-height: 0; padding-right: 0.3rem; }
+  body.compact #results.fitmode #fit-card > .fit-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  body.compact #results.fitmode #fit-card > .fit-right[hidden] { display: flex !important; visibility: hidden; }
+  body.compact #results.fitmode #fit-card .fit-right .fitcharts { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr); }
+  body.compact #results.fitmode #fit-card .fit-right .fitcharts:has(#fitRatio[hidden]) { grid-template-rows: minmax(0, 1fr); }
+  body.compact #results.fitmode #fit-card .fit-right .chart { min-height: 0; height: auto; max-width: none; }
+  body.compact #results.fitmode #fit-card .fit-fmt { font-size: 0.78rem; }
   body.compact #results.cmpmode #cmpcard.on { grid-column: 1 / -1; grid-row: 2; display: grid; overflow: hidden;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(20rem, 0.75fr); grid-template-rows: auto auto auto minmax(0, 1fr); gap: 0.3rem 1rem; }
   body.compact #results.cmpmode #cmpcard > .sec-head { grid-column: 1 / 3; grid-row: 1; margin: 0; }
@@ -377,7 +407,42 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     <div class="tblwrap"><table class="ledger" id="invTable"></table></div>
     <div class="runbar"><a class="btn ghost" href="#models" id="invEdit">Change these in Models</a></div>
   </dialog>
-<dialog class="chart-dlg" id="chartDlg" aria-labelledby="chart-h">
+<dialog class="inv-dlg data-dlg" id="dataDlg" aria-labelledby="data-h">
+    <div class="sec-head"><h2 id="data-h">Data</h2><button type="button" class="small" id="dataClose">Cancel</button></div>
+    <p class="delta">Paste rows from Excel, Google Sheets or a CSV (a header row is fine), or drop a file or a screenshot of a plot here. Check the columns, then use the data.</p>
+    <div class="runbar">
+      <label class="small filebtn">Open a file or image<input type="file" id="dataFile" accept=".csv,.txt,.tsv,text/csv,text/plain,image/*"></label>
+      <button type="button" class="small" id="dataDigi">Read points off a plot image…</button>
+    </div>
+    <textarea id="dataText" rows="8" spellcheck="false" placeholder="diameter_nm&#9;dN/dlogDp&#10;150&#9;1200&#10;180&#9;980&#10;…"></textarea>
+    <div class="runbar data-cols">
+      <div class="fld"><label for="dcD">Diameter column</label><select id="dcD"></select></div>
+      <div class="fld"><label for="dcHi">Upper bin edge</label><select id="dcHi"></select></div>
+      <div class="fld"><label for="dcY">Value column</label><select id="dcY"></select></div>
+      <div class="fld"><label for="dcU">Diameter unit</label><select id="dcU"><option value="nm">nm</option><option value="um">µm</option></select></div>
+      <div class="fld"><label for="dcQ">Values are</label><select id="dcQ"><option value="dlog">dN/dlogDp (cm⁻³)</option><option value="dln">dN/dlnDp (cm⁻³)</option><option value="bin">Number in each bin (cm⁻³)</option><option value="dd">dN/dDp (cm⁻³ per nm or µm)</option></select></div>
+    </div>
+    <p class="formmsg" id="dataMsg" role="status"></p>
+    <div class="chart" id="dataPrev" data-fit="1"></div>
+    <div class="runbar"><button type="button" id="dataUse" disabled>Use these data</button></div>
+  </dialog>
+  <dialog class="chart-dlg digi-dlg" id="digiDlg" aria-labelledby="digi-h">
+    <div class="sec-head"><h2 id="digi-h">Read points off a plot</h2><button type="button" class="small" id="digiClose">Cancel</button></div>
+    <p class="delta" id="digiStep"></p>
+    <div class="runbar digi-bar">
+      <div class="fld"><label for="dgX1">x at first tick</label><input id="dgX1" type="number" step="any" value="100"></div>
+      <div class="fld"><label for="dgX2">x at second tick</label><input id="dgX2" type="number" step="any" value="1000"></div>
+      <label class="chk"><input type="checkbox" id="dgXlog" checked> log x</label>
+      <div class="fld"><label for="dgY1">y at first tick</label><input id="dgY1" type="number" step="any" value="10"></div>
+      <div class="fld"><label for="dgY2">y at second tick</label><input id="dgY2" type="number" step="any" value="1000"></div>
+      <label class="chk"><input type="checkbox" id="dgYlog" checked> log y</label>
+      <button type="button" class="small" id="digiUndo">Undo last click</button>
+      <button type="button" class="small" id="digiRestart">Start over</button>
+      <button type="button" id="digiDone" disabled>Use these points</button>
+    </div>
+    <div class="digi-wrap" id="digiWrap"><canvas id="digiCanvas" tabindex="0" aria-label="Plot image: click calibration ticks, then data points"></canvas></div>
+  </dialog>
+  <dialog class="chart-dlg" id="chartDlg" aria-labelledby="chart-h">
     <div class="sec-head"><h2 id="chart-h">Chart</h2><button type="button" class="small" id="chartClose">Close</button></div>
     <div class="legend" id="chartLg"></div>
     <div class="chart" id="chartBig" data-fit="1"></div>
@@ -487,6 +552,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <button type="button" role="tab" data-rtab="sum" aria-selected="true">Summary</button>
       <button type="button" role="tab" data-rtab="cmp" aria-selected="false">Compare instruments</button>
       <button type="button" role="tab" data-rtab="raw" aria-selected="false">Raw CPC counts</button>
+      <button type="button" role="tab" data-rtab="fit" aria-selected="false">Fit to your data</button>
+      <button type="button" role="tab" data-rtab="sweep" aria-selected="false">Parametric study</button>
     </div>
     <div class="card" id="meas-card" data-detail>
       <div><h3>Your measured data</h3><p class="delta">Load a measured DMA–CPC scan to invert it with assumptions A and B, and compare it with what this setup should record. Load a reference size distribution from another instrument to check the inversions against it. Files stay in your browser.</p></div>
@@ -500,8 +567,9 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <p class="formmsg" id="measMsg" role="status"></p>
       <p class="delta"><b>Scan file:</b> two columns, time from the start of the up-scan in seconds and CPC counts per record. If the header says <code>cm-3</code> or <code>#/cc</code>, the values are read as concentrations and converted with the DMA aerosol flow. One scan per file; set the DMA and CPC blocks in the diagram (voltages, scan time, flows, CPC model) to match the run, then Apply. <b>Reference file:</b> diameter in nm (µm if the header says so) and dN/dlogDp in cm⁻³.</p>
     </div>
-    <div class="card" id="fit-card" data-detail>
-      <div><h3>Find the aerosol that explains your instruments</h3><p class="delta">Load what each instrument reported for the same aerosol and period. STREAM finds the size distribution and particle properties that best explain all of them at once, using the setup above (tubing, dryers, humidity, optics). Your data stay in your browser unless you choose to share them.</p></div>
+    <div class="card" id="fit-card" data-rpanel="fit">
+      <div class="fit-left">
+      <div><h3>Find the aerosol that explains your data</h3><p class="delta">For each instrument in the setup, paste a table, drop a file, or read points off a screenshot of a plot. STREAM then finds the size distribution and particle properties (refractive index, density, shape factor, κ) that best explain all of them at once, using the setup above. Your data stay in your browser unless you choose to share them.</p></div>
       <div id="fitRows" class="fitrows"></div>
       <div class="runbar" id="fitProps"></div>
       <div class="runbar">
@@ -511,8 +579,6 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       </div>
       <div id="fitOut" hidden>
         <table class="fittable" id="fitTable"></table>
-        <div class="legend" id="fitLg"></div>
-        <div class="fitcharts"><div class="chart" id="fitChart"></div><div class="chart" id="fitRatio"></div></div>
         <div class="runbar">
           <button type="button" class="small" id="fitApply">Use these properties in the setup</button>
           <button type="button" class="small" id="fitShare">Share this dataset…</button>
@@ -528,7 +594,39 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
           <p class="formmsg" id="shMsg" role="status"></p>
         </div>
       </div>
-      <p class="delta"><b>File format:</b> one file per instrument, as the instrument reports it: lower bin edge, upper bin edge, dN/dlogDp (cm⁻³). Two columns (bin midpoint, dN/dlogDp) also work. Diameters in nm, or µm if the header says so. SMPS in mobility diameter, APS in aerodynamic diameter, optical counters in their own (calibration-particle) diameter. Average over the same period for all instruments.</p>
+      <p class="delta fit-fmt"><b>File format:</b> one file per instrument, as the instrument reports it: lower bin edge, upper bin edge, dN/dlogDp (cm⁻³). Two columns (bin midpoint, dN/dlogDp) also work. Diameters in nm, or µm if the header says so. SMPS in mobility diameter, APS in aerodynamic diameter, optical counters in their own (calibration-particle) diameter. Average over the same period for all instruments.</p>
+      </div>
+      <div class="fit-right" id="fitRight" hidden>
+        <h4 class="cmph" id="fitChartH">Your data</h4>
+        <div class="legend" id="fitLg"></div>
+        <div class="fitcharts"><div class="chart" id="fitChart"></div><div class="chart" id="fitRatio" hidden></div></div>
+      </div>
+    </div>
+    <div class="card" id="sweep-card" data-rpanel="sweep">
+      <div class="fit-left">
+        <div><h3>Parametric study</h3><p class="delta">Vary one aerosol property and see what each instrument in the setup would report. Everything else stays as set in the setup. If you added data under Fit to your data, it is drawn on top, so you can see which value explains it.</p></div>
+        <div class="runbar sweep-bar">
+          <div class="fld"><label for="swP">Vary</label><select id="swP"></select></div>
+          <div class="fld"><label for="swFrom">From</label><input id="swFrom" type="number" step="any"></div>
+          <div class="fld"><label for="swTo">To</label><input id="swTo" type="number" step="any"></div>
+          <div class="fld"><label for="swN">Steps</label><input id="swN" type="number" min="2" max="12" step="1" value="5"></div>
+        </div>
+        <div class="runbar">
+          <button type="button" id="swRun">Run the study</button>
+          <button type="button" class="small" id="swCsv" disabled>Download results (CSV)</button>
+          <span class="delta" id="swStatus" role="status"></span>
+        </div>
+        <div class="tblwrap"><table class="fittable" id="swTable"></table></div>
+      </div>
+      <div class="fit-right" id="swRight" hidden>
+        <div class="runbar sweep-show">
+          <div class="fld"><label for="swInst">Show what this instrument reports</label><select id="swInst"></select></div>
+          <div class="fld"><label for="swMetric">Summary</label><select id="swMetric"><option value="N">Number concentration</option><option value="D">Median diameter</option><option value="V">Volume concentration</option></select></div>
+        </div>
+        <div class="legend" id="swLg"></div>
+        <div class="legend" id="swLg2"></div>
+        <div class="fitcharts"><div class="chart" id="swChart"></div><div class="chart" id="swSum"></div></div>
+      </div>
     </div>
     <div class="results">
       <div class="card" id="c1card">
@@ -1636,20 +1734,24 @@ window.STREAM_SITE = {
     const I = fitInstruments();
     $("fitRows").innerHTML = I.length ? I.map((ins, k) => {
       const dat = fit.data[ins.key], comm = ins.model && CAT && CAT.community && CAT.community.responses[ins.model];
-      return `<div class="fitrow"><b>${esc(ins.name)}</b><label class="small filebtn">${dat ? "Replace" : "Load data"}<input type="file" data-k="${esc(ins.key)}" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+      return `<div class="fitrow" data-drop="${esc(ins.key)}"><b>${esc(ins.name)}</b><button type="button" class="small" data-paste="${esc(ins.key)}">${dat ? "Edit data" : "Add data"}</button><label class="small filebtn">${dat ? "Replace file" : "Load file"}<input type="file" data-k="${esc(ins.key)}" accept=".csv,.txt,.tsv,text/csv,text/plain,image/*"></label>
         ${dat ? `<span class="delta">${dat.lo.length} bins, ${Math.round(dat.lo[0] * 1e9)}–${Math.round(dat.hi[dat.hi.length - 1] * 1e9)} nm${dat.simulated ? ", simulated" : ""}</span><button type="button" class="small" data-rm="${esc(ins.key)}">Remove</button>` : `<span class="delta">no data</span>`}
         ${comm ? `<label class="chk"><input type="checkbox" data-comm="${esc(ins.key)}" ${fit.data[ins.key] && fit.data[ins.key].comm ? "checked" : ""}> community-corrected response (${comm.datasets} datasets)</label>` : ""}</div>`;
-    }).join("") : `<p class="delta">Run the simulation first; the instruments come from the setup.</p>`;
+    }).join("") + `<p class="delta">Your instrument isn't listed? Add it to the setup diagram (Add → Instrument), set its type, and Apply.</p>` : `<p class="delta">Run the simulation first; the instruments come from the setup.</p>`;
     const have = I.filter((i) => fit.data[i.key]);
     $("fitProps").innerHTML = `<span class="delta">Fit:</span> <label class="chk"><input type="checkbox" checked disabled> Size distribution (1–3 modes)</label>` +
       PROPS.map(([k, lab, ok, why]) => { const can = ok(have); return `<label class="chk" title="${can ? "" : esc(why)}"><input type="checkbox" id="fp-${k}" ${can ? (fit["sel_" + k] !== false ? "checked" : "") : "disabled"}> ${lab}${can ? "" : ` <small>(${why})</small>`}</label>`; }).join(" ");
     $("fitRows").querySelectorAll("input[type=file]").forEach((inp) => inp.addEventListener("change", async (ev) => {
       const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
-      try { const b = readBins(await f.text()); if (b.lo.length < 3) throw new Error("Couldn't find at least three bins."); b.file = f.name; fit.data[inp.dataset.k] = b; $("fitStatus").textContent = ""; }
-      catch (err) { $("fitStatus").textContent = `${f.name}: ${err.message}`; }
-      renderFitRowsAndCompare();
+      openData(inp.dataset.k, f);
     }));
-    $("fitRows").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { delete fit.data[b.dataset.rm]; renderFitRowsAndCompare(); }));
+    $("fitRows").querySelectorAll("[data-paste]").forEach((b) => b.addEventListener("click", () => openData(b.dataset.paste)));
+    $("fitRows").querySelectorAll("[data-drop]").forEach((row) => {
+      row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("drop"); });
+      row.addEventListener("dragleave", () => row.classList.remove("drop"));
+      row.addEventListener("drop", (e) => { e.preventDefault(); row.classList.remove("drop"); const f = e.dataTransfer.files[0]; openData(row.dataset.drop, f || null, f ? null : e.dataTransfer.getData("text")); });
+    });
+    $("fitRows").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { delete fit.data[b.dataset.rm]; renderFitRowsAndCompare(); fitPreview(); }));
     $("fitRows").querySelectorAll("[data-comm]").forEach((b) => b.addEventListener("change", () => { if (fit.data[b.dataset.comm]) fit.data[b.dataset.comm].comm = b.checked; }));
     PROPS.forEach(([k]) => { const el = $("fp-" + k); if (el && !el.disabled) el.addEventListener("change", () => { fit["sel_" + k] = el.checked; }); });
   }
@@ -1711,9 +1813,304 @@ window.STREAM_SITE = {
       renderFit(r);
     });
   });
+  // ---- getting data in: paste a table, drop a file, or read points off a plot image
+  const dd = { key: null, rows: [], cols: [], head: [], pts: null };
+  function splitRow(line) { return line.includes("\t") ? line.split("\t") : line.includes(",") || line.includes(";") ? line.split(/[,;]/) : line.trim().split(/\s+/); }
+  function parsePasted(text) {
+    const rows = [], head = [];
+    String(text || "").split(/\r?\n/).forEach((line) => {
+      if (!line.trim() || /^\s*#/.test(line)) return;
+      const cells = splitRow(line).map((c) => c.trim()), nums = cells.map((c) => parseFloat(c.replace(/[^0-9eE+\-.]/g, "")));
+      const n = nums.filter((v, i) => cells[i] !== "" && isFinite(v)).length;
+      if (n >= 2 && n >= cells.filter((c) => c !== "").length - 1) rows.push(nums); else if (!rows.length) head.push(cells);
+    });
+    const ncol = rows.reduce((m, r) => Math.max(m, r.length), 0), hdr = head.length ? head[head.length - 1] : [];
+    return { rows, ncol, names: Array.from({ length: ncol }, (_, i) => hdr[i] || `Column ${i + 1}`) };
+  }
+  function guessCols(t) {
+    const nm = t.names.map((n) => n.toLowerCase()), find = (re) => nm.findIndex((n) => re.test(n));
+    let d = find(/diam|size|dp|midpoint|bin|nm|µm|um\b/), y = find(/dn|dlog|conc|cm|count|number/);
+    const lo = find(/lower|low|min|start/), hi = find(/upper|high|max|end/);
+    if (lo >= 0 && hi >= 0) d = lo;
+    if (d < 0) d = 0; if (y < 0 || y === d || y === hi) y = [...Array(t.ncol).keys()].find((i) => i !== d && i !== hi);
+    let q = "dlog"; const yn = nm[y] || "";
+    if (/dlnd|dln/.test(yn)) q = "dln"; else if (/dn\/dd|dn\/ddp|per nm|per um|per µm/.test(yn)) q = "dd"; else if (!/dlog|log/.test(yn) && /^(n|number|count|conc)/.test(yn)) q = "bin";
+    const um = /µm|\bum\b|micron/.test(nm[d] || "") || (t.rows.length && Math.max(...t.rows.map((r) => r[d])) < 50);
+    return { d, hi: hi >= 0 ? hi : -1, y, u: um ? "um" : "nm", q };
+  }
+  function ddRead() {
+    const t = dd.table; if (!t || !t.rows.length) return null;
+    const d = +$("dcD").value, hi = +$("dcHi").value, y = +$("dcY").value, u = $("dcU").value === "um" ? 1e-6 : 1e-9, q = $("dcQ").value;
+    const rows = t.rows.filter((r) => isFinite(r[d]) && r[d] > 0 && isFinite(r[y]) && (hi < 0 || (isFinite(r[hi]) && r[hi] > r[d])));
+    if (rows.length < 3) return null;
+    rows.sort((a, b) => a[d] - b[d]);
+    let lo, up;
+    if (hi >= 0) { lo = rows.map((r) => r[d] * u); up = rows.map((r) => r[hi] * u); }
+    else {   // midpoints: edges at geometric means between neighbours
+      const mid = rows.map((r) => r[d] * u), e = mid.map((v, i) => (i === 0 ? v / Math.sqrt(mid[1] / v) : Math.sqrt(mid[i - 1] * v)));
+      e.push(mid[mid.length - 1] * Math.sqrt(mid[mid.length - 1] / mid[mid.length - 2])); lo = e.slice(0, -1); up = e.slice(1);
+    }
+    const yv = rows.map((r, i) => { const v = r[y], w = Math.log10(up[i] / lo[i]);
+      return q === "dln" ? v * Math.log(10) : q === "bin" ? v / w : q === "dd" ? v * (Math.sqrt(lo[i] * up[i]) / u) * Math.log(10) : v; });
+    return { lo, hi: up, y: yv };
+  }
+  function ddPreview() {
+    const b = ddRead(); $("dataUse").disabled = !b;
+    if (!dd.table || !dd.table.rows.length) { $("dataMsg").textContent = dd.table ? "No numeric rows found yet." : ""; $("dataPrev").innerHTML = ""; return; }
+    if (!b) { msg("dataMsg", "Need at least three rows with a positive diameter and a value in the chosen columns.", true); $("dataPrev").innerHTML = ""; return; }
+    msg("dataMsg", `${b.lo.length} bins, ${fmtD(b.lo[0])} – ${fmtD(b.hi[b.hi.length - 1])}, read as dN/dlogDp.${b.y.some((v) => v < 0) ? " Some values are negative; they are kept but carry no weight in the fit." : ""}`);
+    const x = b.lo.map((v, i) => Math.sqrt(v * b.hi[i]) * 1e9), pos = b.y.filter((v) => v > 0);
+    const ymax = Math.max(...pos) * 2, ymin = Math.max(ymax * 1e-6, Math.min(...pos) / 2), decs = [];
+    for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
+    const xl = Math.max(1, Math.min(...x) / 1.5), xh = Math.max(...x) * 1.5;
+    drawChart($("dataPrev"), { label: "Preview", x: { domain: [xl, xh], log: true, ticks: [1, 10, 100, 1000, 10000, 100000].filter((v) => v >= xl && v <= xh), title: "Diameter (nm)", fmt: (v) => v + " nm" },
+      y: { domain: [ymin, ymax], log: true, ticks: decs, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) },
+      series: [{ name: "Your data", x, y: b.y.map((v) => Math.max(v, ymin)), color: "var(--s-b)", width: 1, markers: true, at: (v) => interpLog(x, b.y, v) }] });
+  }
+  const fmtD = (m) => (m < 1e-6 ? Math.round(m * 1e9) + " nm" : (m * 1e6).toFixed(2) + " µm");
+  function ddSetText(text, keepCols) {
+    $("dataText").value = text; dd.ncolPrev = dd.table ? dd.table.ncol : 0; dd.table = parsePasted(text);
+    const opts = dd.table.names.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join("");
+    const prev = keepCols ? { d: $("dcD").value, hi: $("dcHi").value, y: $("dcY").value } : null;
+    $("dcD").innerHTML = opts; $("dcY").innerHTML = opts; $("dcHi").innerHTML = `<option value="-1">none (diameters are bin midpoints)</option>` + opts;
+    if (prev && prev.d !== "" && prev.y !== "" && +prev.d < dd.table.ncol && +prev.y < dd.table.ncol && dd.ncolPrev === dd.table.ncol) { $("dcD").value = prev.d; $("dcHi").value = prev.hi; $("dcY").value = prev.y; }
+    else if (dd.table.ncol) { const g = guessCols(dd.table); $("dcD").value = g.d; $("dcHi").value = g.hi; $("dcY").value = g.y; $("dcU").value = g.u; $("dcQ").value = g.q; }
+    ddPreview();
+  }
+  function binsToText(b) { return "diameter_lower_nm\tdiameter_upper_nm\tdN/dlogDp_cm-3\n" + b.lo.map((v, i) => `${+(v * 1e9).toPrecision(5)}\t${+(b.hi[i] * 1e9).toPrecision(5)}\t${+(+b.y[i]).toPrecision(5)}`).join("\n"); }
+  async function ddFile(f) {
+    if (!f) return;
+    if (/^image\//.test(f.type)) { openDigitizer(f); return; }
+    try { ddSetText(await f.text()); } catch (e) { msg("dataMsg", "Couldn't read that file.", true); }
+  }
+  function openData(key, file, text) {
+    dd.key = key; const ins = fitInstruments().find((i) => i.key === key);
+    $("data-h").textContent = `Data for ${ins ? ins.name : "this instrument"}`;
+    const have = fit.data[key];
+    ddSetText(text != null ? text : have ? binsToText(have) : "");
+    if (have && text == null) { $("dcU").value = "nm"; $("dcQ").value = "dlog"; ddPreview(); }
+    const dlg = $("dataDlg"); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); }
+    if (file) ddFile(file); else setTimeout(() => $("dataText").focus(), 50);
+  }
+  let ddT = null;
+  $("dataText").addEventListener("input", () => { clearTimeout(ddT); ddT = setTimeout(() => ddSetText($("dataText").value, true), 250); });
+  $("dataText").addEventListener("paste", (e) => { const f = e.clipboardData && [...e.clipboardData.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); openDigitizer(f); } });
+  ["dcD", "dcHi", "dcY", "dcU", "dcQ"].forEach((id) => $(id).addEventListener("change", ddPreview));
+  $("dataFile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; ddFile(f); });
+  $("dataClose").addEventListener("click", () => $("dataDlg").close());
+  $("dataDigi").addEventListener("click", () => openDigitizer(null));
+  const dlgD = $("dataDlg");
+  dlgD.addEventListener("dragover", (e) => { e.preventDefault(); dlgD.classList.add("drop"); });
+  dlgD.addEventListener("dragleave", (e) => { if (e.target === dlgD) dlgD.classList.remove("drop"); });
+  dlgD.addEventListener("drop", (e) => { e.preventDefault(); dlgD.classList.remove("drop"); const f = e.dataTransfer.files[0]; if (f) ddFile(f); else { const t = e.dataTransfer.getData("text"); if (t) ddSetText(t); } });
+  $("dataUse").addEventListener("click", () => {
+    const b = ddRead(); if (!b || !dd.key) return;
+    b.file = dd.source || "pasted"; fit.data[dd.key] = b; dd.source = null;
+    if (fit.last) { fit.last = null; $("fitOut").hidden = true; }   // the old fit no longer matches the data
+    $("dataDlg").close(); $("fitStatus").textContent = ""; renderFitRowsAndCompare(); fitPreview();
+  });
+  // the loaded data, before any fit: one chart, each instrument in its own colour
+  const FIT_COLS = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "var(--s-truth)", "#8a6d3b", "#5b8a3b"];
+  function fitPreview() {
+    if (fit.last && fit.last.r) return;      // a fit result is showing
+    const I = fitInstruments().filter((i) => fit.data[i.key]);
+    $("fitRight").hidden = !I.length; $("fitRatio").hidden = true; $("fitChartH").textContent = "Your data";
+    if (!I.length) return;
+    const series = [], all = [], xs = [];
+    I.forEach((ins, k) => { const d = fit.data[ins.key], x = d.lo.map((v, i) => Math.sqrt(v * d.hi[i]) * 1e9), ok = x.map((_, i) => i).filter((i) => d.y[i] > 0);
+      series.push({ name: ins.name, x: ok.map((i) => x[i]), y: ok.map((i) => d.y[i]), color: FIT_COLS[k % FIT_COLS.length], width: 1, markers: true, at: (v) => interpLog(ok.map((i) => x[i]), ok.map((i) => d.y[i]), v) });
+      ok.forEach((i) => { all.push(d.y[i]); xs.push(x[i]); }); });
+    if (!all.length) return;
+    const ymax = Math.max(...all) * 3, ymin = Math.max(ymax * 1e-6, Math.min(...all) / 3), decs = [];
+    for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
+    const xl = Math.max(1, Math.min(...xs) / 1.5), xh = Math.max(...xs) * 1.5;
+    legend($("fitLg"), I.map((ins, k) => ({ name: ins.name, color: FIT_COLS[k % FIT_COLS.length] })));
+    drawChart($("fitChart"), { label: "Your data", x: { domain: [xl, xh], log: true, ticks: [1, 10, 100, 1000, 10000, 100000].filter((v) => v >= xl && v <= xh), title: "Diameter as each instrument reports it (nm)", fmt: (v) => v + " nm" },
+      y: { domain: [ymin, ymax], log: true, ticks: decs, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) }, series });
+  }
+  // ---- digitizer: calibrate two ticks on each axis, then click the data points
+  const dg = { img: null, cal: [], pts: [], scale: 1 };
+  const DG_STEPS = ["the first x-axis tick", "the second x-axis tick", "the first y-axis tick", "the second y-axis tick"];
+  function dgStep() {
+    const n = dg.cal.length;
+    $("digiStep").innerHTML = !dg.img ? "Paste a screenshot (Cmd+V / Ctrl+V), drop an image here, or <label class='small filebtn'>open an image<input type='file' id='digiFile' accept='image/*'></label>."
+      : n < 4 ? `Click <b>${DG_STEPS[n]}</b> on the plot, then type its value in the boxes above. Use ticks far apart.`
+      : `Now click each data point, in any order (${dg.pts.length} so far). Use the ticks' values above; tick log if that axis is logarithmic.`;
+    const f = $("digiFile"); if (f) f.addEventListener("change", (e) => { const x = e.target.files[0]; e.target.value = ""; if (x) dgLoad(x); });
+    $("digiDone").disabled = !(n === 4 && dg.pts.length >= 3);
+  }
+  function dgDraw() {
+    const c = $("digiCanvas"), g = c.getContext("2d");
+    if (!dg.img) { c.width = 10; c.height = 10; return; }
+    c.width = dg.img.naturalWidth; c.height = dg.img.naturalHeight; g.drawImage(dg.img, 0, 0);
+    const R = Math.max(4, c.width / 250);
+    dg.cal.forEach((p, i) => { g.strokeStyle = i < 2 ? "#c0392b" : "#1f6f3f"; g.lineWidth = R / 2;
+      g.beginPath(); if (i < 2) { g.moveTo(p[0], p[1] - 3 * R); g.lineTo(p[0], p[1] + 3 * R); } else { g.moveTo(p[0] - 3 * R, p[1]); g.lineTo(p[0] + 3 * R, p[1]); } g.stroke();
+      g.fillStyle = g.strokeStyle; g.font = `${3 * R}px sans-serif`; g.fillText(i < 2 ? "x" + (i + 1) : "y" + (i - 1), p[0] + R, p[1] - R); });
+    g.fillStyle = "#1a56a0"; dg.pts.forEach((p) => { g.beginPath(); g.arc(p[0], p[1], R, 0, 2 * Math.PI); g.fill(); });
+  }
+  function dgLoad(f) {
+    const url = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { dg.img = im; dg.cal = []; dg.pts = []; dg.name = f.name || "screenshot"; dgDraw(); dgStep(); };
+    im.onerror = () => { $("digiStep").textContent = "Couldn't open that image."; };
+    im.src = url;
+  }
+  function openDigitizer(f) {
+    const dlg = $("digiDlg"); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); }
+    if (f) dgLoad(f); else { dgDraw(); dgStep(); }
+  }
+  $("digiCanvas").addEventListener("click", (e) => {
+    if (!dg.img) return;
+    const c = $("digiCanvas"), r = c.getBoundingClientRect(), x = (e.clientX - r.left) * c.width / r.width, y = (e.clientY - r.top) * c.height / r.height;
+    if (dg.cal.length < 4) dg.cal.push([x, y]); else dg.pts.push([x, y]);
+    dgDraw(); dgStep();
+  });
+  $("digiUndo").addEventListener("click", () => { if (dg.pts.length) dg.pts.pop(); else dg.cal.pop(); dgDraw(); dgStep(); });
+  $("digiRestart").addEventListener("click", () => { dg.cal = []; dg.pts = []; dgDraw(); dgStep(); });
+  $("digiClose").addEventListener("click", () => $("digiDlg").close());
+  const dgd = $("digiDlg");
+  dgd.addEventListener("paste", (e) => { const f = e.clipboardData && [...e.clipboardData.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); dgLoad(f); } });
+  document.addEventListener("paste", (e) => { if (!dgd.open || e.defaultPrevented) return; const f = e.clipboardData && [...e.clipboardData.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); dgLoad(f); } });
+  dgd.addEventListener("dragover", (e) => e.preventDefault());
+  dgd.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && /^image\//.test(f.type)) dgLoad(f); });
+  // pixel → value: each axis maps linearly (or in log) between its two calibration ticks
+  function dgMap() {
+    const [x1, x2, y1, y2] = dg.cal, vx1 = +$("dgX1").value, vx2 = +$("dgX2").value, vy1 = +$("dgY1").value, vy2 = +$("dgY2").value;
+    const lx = $("dgXlog").checked, ly = $("dgYlog").checked, f = (v, log) => (log ? Math.log10(v) : v), g = (v, log) => (log ? Math.pow(10, v) : v);
+    if ((lx && (vx1 <= 0 || vx2 <= 0)) || (ly && (vy1 <= 0 || vy2 <= 0))) throw new Error("A log axis needs positive tick values.");
+    if (Math.abs(x2[0] - x1[0]) < 3 || Math.abs(y2[1] - y1[1]) < 3 || vx1 === vx2 || vy1 === vy2) throw new Error("Pick two ticks far apart, with different values, on each axis.");
+    return (p) => [g(f(vx1, lx) + (p[0] - x1[0]) / (x2[0] - x1[0]) * (f(vx2, lx) - f(vx1, lx)), lx), g(f(vy1, ly) + (p[1] - y1[1]) / (y2[1] - y1[1]) * (f(vy2, ly) - f(vy1, ly)), ly)];
+  }
+  $("digiDone").addEventListener("click", () => {
+    let m; try { m = dgMap(); } catch (e) { $("digiStep").textContent = e.message; return; }
+    const pts = dg.pts.map(m).filter((p) => p[0] > 0).sort((a, b) => a[0] - b[0]);
+    $("digiDlg").close();
+    if (!$("dataDlg").open) openData(dd.key || (fitInstruments()[0] || {}).key, null, "");
+    dd.source = "digitized from " + (dg.name || "a plot image");
+    ddSetText("diameter\tvalue (read off the plot)\n" + pts.map((p) => `${+p[0].toPrecision(4)}\t${+p[1].toPrecision(4)}`).join("\n"));
+    msg("dataMsg", `${pts.length} points read off the plot. Set the diameter unit and what the values are, check the preview, then use the data.`);
+  });
+  // ---- parametric study: vary one property, predict what every instrument reports at each value
+  const SWEEP = [
+    { k: "n_re", lab: "Refractive index (real part)", lo: 1.40, hi: 1.70, fmt: (v) => v.toFixed(3), get: (p) => p.n_re },
+    { k: "n_im", lab: "Absorption (imaginary index)", lo: 0, hi: 0.1, fmt: (v) => v.toFixed(3), get: (p) => p.n_im || 0 },
+    { k: "rho", lab: "Density (kg/m³)", lo: 1000, hi: 2500, fmt: (v) => Math.round(v), get: (p) => p.rho },
+    { k: "chi", lab: "Shape factor χ", lo: 1, hi: 1.6, fmt: (v) => v.toFixed(2), get: (p) => p.chi || 1 },
+    { k: "kappa", lab: "Hygroscopicity κ", lo: 0, hi: 1, fmt: (v) => v.toFixed(2), get: (p) => p.kappa },
+    { k: "gmd", lab: "Mode 1 median diameter (nm)", lo: 50, hi: 300, log: true, fmt: (v) => Math.round(v), get: (p, j) => (j.modes[0] ? j.modes[0][1] * 1e9 : 100) },
+    { k: "gsd", lab: "Mode 1 geometric SD σg", lo: 1.3, hi: 2.2, fmt: (v) => v.toFixed(2), get: (p, j) => (j.modes[0] ? j.modes[0][2] : 1.6) },
+  ];
+  const sw = { last: null, worker: null, id: 0 };
+  function sweepInit() {
+    if (!$("swP").options.length) {
+      $("swP").innerHTML = SWEEP.map((q, i) => `<option value="${i}">${esc(q.lab)}</option>`).join("");
+      const pick = () => { const q = SWEEP[+$("swP").value]; $("swFrom").value = q.lo; $("swTo").value = q.hi; };
+      $("swP").addEventListener("change", pick); pick();
+    }
+    const I = fitInstruments();
+    $("swRun").disabled = !I.length;
+    if (!I.length) $("swStatus").textContent = "Run the simulation first; the instruments come from the setup.";
+  }
+  function instrumentBins(i) {     // the bins each instrument reports in: your data's bins if loaded, else typical ones
+    const d = fit.data[i.key]; if (d) return { lo: d.lo, hi: d.hi };
+    let E;
+    if (i.kind === "smps") E = Array.from({ length: 114 }, (_, k) => 10e-9 * Math.pow(60, k / 113));
+    else if (i.kind === "aps") E = Array.from({ length: 52 }, (_, k) => 0.523e-6 * Math.pow(10, k / 32));
+    else { const o = i.ops; E = Array.from({ length: o.channels + 1 }, (_, k) => o.dmin * Math.pow(o.dmax / o.dmin, k / o.channels)); }
+    return { lo: E.slice(0, -1), hi: E.slice(1) };
+  }
+  function sweepWorker() {
+    if (sw.worker) return sw.worker;
+    const src = engineSrc + "\nself.onmessage = function (e) { try { self.postMessage({ ok: true, id: e.data.id, r: self.STREAM.retrieve(e.data.job) }); } catch (err) { self.postMessage({ ok: false, id: e.data.id, error: String(err && err.message || err) }); } };";
+    try { sw.worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { sw.worker = null; }
+    return sw.worker;
+  }
+  function predictOnce(job) {
+    return new Promise((res, rej) => {
+      const w = sweepWorker();
+      if (!w) { try { res((new Function("self", engineSrc + "\nreturn self.STREAM;"))({}).retrieve(job)); } catch (e) { rej(e); } return; }
+      const id = ++sw.id;
+      const on = (e) => { if (e.data.id !== id) return; w.removeEventListener("message", on); e.data.ok ? res(e.data.r) : rej(new Error(e.data.error)); };
+      w.addEventListener("message", on); w.postMessage({ id, job });
+    });
+  }
+  function stats(lo, hi, y) {      // number, median diameter, volume from dN/dlogDp bins
+    let N = 0, V = 0; const cum = [];
+    y.forEach((v, i) => { const dn = Math.max(v || 0, 0) * Math.log10(hi[i] / lo[i]), d = Math.sqrt(lo[i] * hi[i]); N += dn; V += dn * Math.PI / 6 * Math.pow(d * 1e6, 3); cum.push(N); });
+    let D = NaN; const k = cum.findIndex((c) => c >= N / 2);
+    if (k >= 0 && N > 0) { const c0 = k ? cum[k - 1] : 0, f = (N / 2 - c0) / Math.max(cum[k] - c0, 1e-30); D = lo[k] * Math.pow(hi[k] / lo[k], f); }
+    return { N, D, V };
+  }
+  $("swRun").addEventListener("click", async () => {
+    if (!lastRun) return;
+    const q = SWEEP[+$("swP").value], a = +$("swFrom").value, b = +$("swTo").value, n = Math.max(2, Math.min(12, Math.round(+$("swN").value) || 5));
+    if (!isFinite(a) || !isFinite(b) || a === b) { $("swStatus").textContent = "Give two different values for From and To."; return; }
+    if (q.log && (a <= 0 || b <= 0)) { $("swStatus").textContent = "Diameters must be positive."; return; }
+    const vals = Array.from({ length: n }, (_, i) => q.log ? a * Math.pow(b / a, i / (n - 1)) : a + (b - a) * i / (n - 1));
+    const I = fitInstruments(), meas = I.map((i) => Object.assign({}, i, instrumentBins(i)));
+    const p0 = lastRun.job.params, base = q.get(p0, lastRun.job);
+    $("swRun").disabled = true; $("swCsv").disabled = true; window.streamTrack && window.streamTrack("sweep");
+    const out = [], t0 = performance.now();
+    try {
+      for (let s = 0; s < vals.length; s++) {
+        $("swStatus").textContent = `Working… ${s + 1} of ${vals.length} (${q.lab} = ${q.fmt(vals[s])})`;
+        const params = Object.assign({}, p0), modes = lastRun.job.modes.map((m) => m.slice());
+        if (q.k === "gmd") { if (modes[0]) modes[0][1] = vals[s] * 1e-9; } else if (q.k === "gsd") { if (modes[0]) modes[0][2] = vals[s]; } else params[q.k] = vals[s];
+        const r = await predictOnce({ params, custom: lastRun.job.custom, predictOnly: true, meas, modes });
+        out.push({ v: vals[s], pred: r.instruments.map((x) => x.pred) });
+      }
+    } catch (e) { $("swStatus").textContent = "The study failed: " + e.message; $("swRun").disabled = false; return; }
+    sw.last = { q, vals, out, meas, base };
+    $("swRun").disabled = false; $("swCsv").disabled = false;
+    $("swStatus").textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(1)} s. The setup uses ${q.fmt(base)}.`;
+    $("swInst").innerHTML = meas.map((m, j) => `<option value="${j}">${esc(m.name)}</option>`).join("");
+    renderSweep();
+  });
+  const swColor = (i, n) => `hsl(${215 - 190 * i / Math.max(n - 1, 1)}, 65%, ${32 + 18 * Math.sin(Math.PI * i / Math.max(n - 1, 1))}%)`;
+  function renderSweep() {
+    const L = sw.last; if (!L) return;
+    $("swRight").hidden = false;
+    const { q, vals, out, meas } = L, j = Math.min(+$("swInst").value || 0, meas.length - 1), m = meas[j];
+    const x = m.lo.map((v, i) => Math.sqrt(v * m.hi[i]) * 1e9), data = fit.data[m.key];
+    const series = out.map((o, s) => ({ name: `${q.fmt(o.v)}`, x, y: o.pred[j], color: swColor(s, out.length), width: 1.5, at: (v) => interpLog(x, o.pred[j], v) }));
+    const all = [].concat(...out.map((o) => o.pred[j])).filter((v) => v > 0);
+    if (data) { const dx = data.lo.map((v, i) => Math.sqrt(v * data.hi[i]) * 1e9), ok = dx.map((_, i) => i).filter((i) => data.y[i] > 0);
+      series.push({ name: "Your data", x: ok.map((i) => dx[i]), y: ok.map((i) => data.y[i]), color: "var(--ink)", width: 0, noLine: true, markers: true, at: (v) => interpLog(ok.map((i) => dx[i]), ok.map((i) => data.y[i]), v) }); ok.forEach((i) => all.push(data.y[i])); }
+    const peak = Math.max(...all), ymax = peak * 3, ymin = Math.max(peak * 1e-4, Math.min(...all) / 3), decs = [];
+    for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
+    const xl = Math.min(...x) / 1.3, xh = Math.max(...x) * 1.3;
+    legend($("swLg"), out.map((o, s) => ({ name: `${q.lab.replace(/ \(.*\)$/, "")} ${q.fmt(o.v)}`, color: swColor(s, out.length) })).concat(data ? [{ name: "Your data", color: "var(--ink)" }] : []));
+    drawChart($("swChart"), { label: `${m.name}: reported size distribution`, x: { domain: [xl, xh], log: true, ticks: [1, 10, 100, 1000, 10000, 100000].filter((v) => v >= xl && v <= xh), title: `Diameter as the ${m.name.replace(/ \(.*\)$/, "")} reports it (nm)`, fmt: (v) => v + " nm" },
+      y: { domain: [ymin, ymax], log: true, ticks: decs, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) }, series });
+    // summary: chosen metric against the parameter, one line per instrument
+    const met = $("swMetric").value, S = out.map((o) => meas.map((mm, k) => stats(mm.lo, mm.hi, o.pred[k])));
+    const pick = (st) => (met === "N" ? st.N : met === "D" ? st.D * 1e9 : st.V);
+    const xs = vals, cols = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "var(--s-truth)", "#8a6d3b", "#5b8a3b"];
+    const ss = meas.map((mm, k) => { const ys = S.map((r) => pick(r[k])); return { name: mm.name, x: xs, y: ys, color: cols[k % cols.length], width: 1.5, markers: true, at: (v) => interpLog(xs, ys, v) }; });
+    const ally = [].concat(...ss.map((t) => t.y)).filter((v) => isFinite(v) && v > 0), lo = Math.min(...ally), hi = Math.max(...ally);
+    const ylog = hi / lo > 20, yl = ylog ? lo / 1.5 : Math.max(0, lo - (hi - lo) * 0.15), yh = ylog ? hi * 1.5 : hi + (hi - lo) * 0.15 || hi * 1.1 || 1;
+    const yt = ylog ? (() => { const t = []; for (let e = Math.ceil(Math.log10(yl)); e <= Math.floor(Math.log10(yh)); e++) t.push(Math.pow(10, e)); return t; })() : niceTicks(yl, yh, 5);
+    const xlin = !q.log, xt = xlin ? niceTicks(Math.min(...xs), Math.max(...xs), 5) : [10, 20, 50, 100, 200, 500, 1000, 2000].filter((v) => v >= Math.min(...xs) && v <= Math.max(...xs));
+    const ytitle = met === "N" ? "Number reported (cm⁻³)" : met === "D" ? "Median diameter reported (nm)" : "Volume reported (µm³/cm³)";
+    legend($("swLg2"), ss.map((t) => ({ name: `Summary: ${t.name}`, color: t.color })));
+    drawChart($("swSum"), { label: "Summary against the varied property", x: { domain: [Math.min(...xs), Math.max(...xs)], log: !xlin, ticks: xt, title: q.lab, fmt: (v) => q.fmt(v) },
+      y: { domain: [yl, yh], log: ylog, ticks: yt, title: ytitle, fmtv: (v) => (v >= 100 ? Math.round(v).toLocaleString() : v.toPrecision(3)) }, series: ss });
+    // table: each value, each instrument's N and median diameter
+    let h = `<thead><tr><th>${esc(q.lab)}</th>${meas.map((mm) => `<th class="num">${esc(mm.name.replace(/ \(.*\)$/, ""))}<br><small>N cm⁻³ · median</small></th>`).join("")}</tr></thead><tbody>`;
+    out.forEach((o, s) => { const cur = Math.abs(o.v - L.base) <= Math.abs(vals[1] - vals[0]) / 2;
+      h += `<tr><td class="${cur ? "cur" : ""}"><span class="sw2" style="background:${swColor(s, out.length)}"></span>${q.fmt(o.v)}${cur ? " ≈ setup" : ""}</td>` + S[s].map((st) => `<td class="num">${Math.round(st.N).toLocaleString()}<br><small>${isFinite(st.D) ? (st.D < 1e-6 ? Math.round(st.D * 1e9) + " nm" : (st.D * 1e6).toFixed(2) + " µm") : "—"}</small></td>`).join("") + "</tr>"; });
+    $("swTable").innerHTML = h + "</tbody>";
+  }
+  $("swInst").addEventListener("change", renderSweep); $("swMetric").addEventListener("change", renderSweep);
+  $("swCsv").addEventListener("click", () => {
+    const L = sw.last; if (!L) return;
+    const rows = [`# STREAM parametric study: ${L.q.lab}; what each instrument reports (dN/dlogDp, cm-3) in its own diameter`, `instrument,${L.q.k},bin_lower_nm,bin_upper_nm,dNdlogDp_cm-3`];
+    L.meas.forEach((m, j) => L.out.forEach((o) => m.lo.forEach((lo, i) => rows.push(`"${m.name}",${L.q.fmt(o.v)},${+(lo * 1e9).toPrecision(5)},${+(m.hi[i] * 1e9).toPrecision(5)},${+(+o.pred[j][i]).toPrecision(5)}`))));
+    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" })); el.download = `stream-parametric-${L.q.k}.csv`; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 2000);
+  });
   const PROP_FMT = { n_re: (v) => v.toFixed(3), n_im: (v) => v.toFixed(3), rho: (v) => Math.round(v) + " kg/m³", chi: (v) => v.toFixed(2), kappa: (v) => v.toFixed(2) };
   function renderFit(r) {
-    $("fitOut").hidden = false;
+    $("fitOut").hidden = false; $("fitRight").hidden = false; $("fitRatio").hidden = false; $("fitChartH").textContent = "Your data (dots) and the fit (lines)";
     const names = Object.fromEntries(PROPS.map(([k, lab]) => [k, lab]));
     let h = `<thead><tr><th>Property</th><th class="num">Best fit</th><th class="num">Range (±1σ)</th><th></th></tr></thead><tbody>`;
     r.fitted.forEach((k) => { const g = r.ranges[k] || {}; h += `<tr><td>${esc(names[k])}</td><td class="num">${PROP_FMT[k](r.theta[k])}</td><td class="num">${g.constrained ? `${PROP_FMT[k](g.lo)} – ${PROP_FMT[k](g.hi)}` : "—"}</td><td>${g.constrained ? "" : "<span class='delta'>not constrained by these data</span>"}</td></tr>`; });
@@ -1733,7 +2130,7 @@ window.STREAM_SITE = {
     const gx = r.grid.d.map((v) => v * 1e9), gy = r.grid.n.map((v) => v * LN10);
     series.push({ name: "Fitted aerosol", x: gx, y: gy, color: "var(--ink-3)", dash: true, width: 1, at: (v) => interpLog(gx, gy, v) });
     const ymax = Math.max(...allY) * 3, ymin = Math.max(ymax * 1e-6, Math.min(...allY.filter((v) => v > 0)) / 3);
-    const decs = []; for (let e = Math.floor(Math.log10(ymin)); e <= Math.ceil(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
+    const decs = []; for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decs.push(Math.pow(10, e));
     drawChart($("fitChart"), { label: "Instrument data and fit", x: { domain: [5, 20000], log: true, ticks: [10, 100, 1000, 10000], title: "Diameter as each instrument reports it (nm)", fmt: (v) => v + " nm" },
       y: { domain: [ymin, ymax], log: true, ticks: decs, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => (v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2)) }, series });
     const rs = r.instruments.map((ins, k) => { const x = ins.d.map((v) => v * 1e9), ok = x.map((_, i) => i).filter((i) => isFinite(ins.ratio[i])); return { name: ins.name, x: ok.map((i) => x[i]), y: ok.map((i) => ins.ratio[i]), color: cols[k % cols.length], width: 1, markers: true, at: (v) => interpLog(ok.map((i) => x[i]), ok.map((i) => ins.ratio[i]), v) }; });
@@ -1776,12 +2173,16 @@ window.STREAM_SITE = {
     document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.rtab === k)));
     document.querySelectorAll("[data-rpanel]").forEach((c) => c.classList.toggle("on", c.dataset.rpanel === k));
     $("results").classList.toggle("cmpmode", k === "cmp" && !!document.querySelector('#rtabs [data-rtab="cmp"]:not([hidden])'));
+    $("results").classList.toggle("fitmode", k === "fit");
+    $("results").classList.toggle("sweepmode", k === "sweep");
+    if (k === "sweep") setTimeout(() => { try { sweepInit(); } catch (e) { /* not ready yet */ } }, 0);
+    if (k === "fit") setTimeout(() => { try { renderFitRows(); fitPreview(); } catch (e) { /* fit panel not ready yet */ } }, 0);
     try { localStorage.setItem("stream.rtab", k); } catch (e) { /* storage unavailable */ }
     window.dispatchEvent(new Event("stream:layout")); // charts in a newly shown tab are redrawn at its size
   }
   document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => b.addEventListener("click", () => setRtab(b.dataset.rtab)));
   let savedTab = "sum"; try { savedTab = localStorage.getItem("stream.rtab") || "sum"; } catch (e) { savedTab = "sum"; }
-  setRtab(["sum", "cmp", "raw"].includes(savedTab) ? savedTab : "sum");
+  setRtab(["sum", "cmp", "raw", "fit", "sweep"].includes(savedTab) ? savedTab : "sum");
   function syncTabs() {      // hide tabs whose panel is hidden (no SMPS: no raw counts; one distribution: nothing to compare)
     const k = document.querySelector("#rtabs [aria-selected=true]");
     document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => { const c = document.querySelector(`[data-rpanel="${b.dataset.rtab}"]`); b.hidden = !c || c.hidden; });
