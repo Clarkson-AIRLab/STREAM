@@ -28,6 +28,7 @@ var supabase = (function () {
   Q.prototype.maybeSingle = function () { this.single = true; return this; };
   Q.prototype.insert = function (row) { this.op = "insert"; this.rows = [].concat(row); return this; };
   Q.prototype.delete = function () { this.op = "delete"; return this; };
+  Q.prototype.update = function (v) { this.op = "update"; this.vals = v; return this; };
   Q.prototype.then = function (ok, bad) {
     var self = this, t = DB[this.t], u = me();
     calls.push(this.op + ":" + this.t);
@@ -38,6 +39,10 @@ var supabase = (function () {
         this.rows.forEach(function (r) { t.push(Object.assign({ id: uid(), owner: u, created_at: new Date().toISOString(), reviewed: false }, r)); });
         save(); res = { data: null, error: null };
       }
+    } else if (this.op === "update") {   // like the real policy: profiles, own row only
+      var hit = t.filter(function (r) { return self.f.every(function (f) { return f(r); }) && u && self.t === "profiles" && r.id === u; });
+      hit.forEach(function (r) { Object.assign(r, self.vals); }); save();
+      res = { data: null, error: null };
     } else if (this.op === "delete") {
       var gone = t.filter(function (r) { return self.f.every(function (f) { return f(r); }) && u && (r.owner === u || DB.editors.some(function (e) { return e.user_id === u; })); });
       DB[this.t] = t.filter(function (r) { return gone.indexOf(r) < 0; }); save();
@@ -55,6 +60,7 @@ var supabase = (function () {
         getSession: function () { var u = me(); return Promise.resolve({ data: { session: u ? { user: { id: u } } : null } }); },
         onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; },
         signInWithOAuth: function (o) { window.__signInWith = o; return Promise.resolve({}); },
+        signInWithOtp: function (o) { window.__otp = o; return Promise.resolve({ data: {}, error: null }); },
         signOut: function () { localStorage.removeItem("fake_user"); return Promise.resolve({}); },
       },
       from: function (t) { return new Q(t); },
