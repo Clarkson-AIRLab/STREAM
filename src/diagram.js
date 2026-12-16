@@ -476,6 +476,30 @@
   }
   $("dg-tube").addEventListener("click", () => setTubeMode(!st.drawTube));
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && st.drawTube) setTubeMode(false); });
+  // Delete or Backspace removes the selected block or tube (not while typing in a field or with a window open);
+  // Undo, or Ctrl/Cmd+Z, brings it back.
+  let delUndo = null;
+  const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  document.addEventListener("keydown", (ev) => {
+    const onWorkspace = !document.body.dataset.curPage || document.body.dataset.curPage === "workspace";
+    if (!onWorkspace || typing(ev.target) || document.querySelector("dialog[open]") || document.querySelector(".tour-pop")) return;
+    if ((ev.key === "z" || ev.key === "Z") && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && delUndo) { ev.preventDefault(); undoDelete(); return; }
+    if ((ev.key !== "Delete" && ev.key !== "Backspace") || !st.sel || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const btn = $(st.sel.kind === "node" ? "dgi-del" : "dge-del"); if (!btn) return;
+    ev.preventDefault();
+    const g = st.graph, it = st.sel.kind === "node" ? g.nodes.find((x) => x.id === st.sel.id) : null;
+    delUndo = { nodes: g.nodes.slice(), edges: g.edges.slice() };   // the same block objects, so attached data come back too
+    btn.click();
+    const m = $("dg-applymsg");
+    m.className = "formmsg";
+    m.innerHTML = `${it ? `Deleted ${esc(it.label)}` : "Deleted the tube"}. <button type="button" class="small" id="dg-undo">Undo</button> <span class="delta">(Ctrl/⌘+Z)</span>`;
+    $("dg-undo").addEventListener("click", undoDelete);
+  });
+  function undoDelete() {
+    if (!delUndo) return;
+    st.graph.nodes = delUndo.nodes; st.graph.edges = delUndo.edges; delUndo = null; st.sel = null;
+    changed(true); $("dg-applymsg").textContent = "Restored. Run simulation to update the results.";
+  }
   // unit choices
   [["len", "dg-u-len"], ["dia", "dg-u-dia"], ["flow", "dg-u-flow"]].forEach(([q, id]) => {
     $(id).innerHTML = Object.keys(UNITS[q]).map((u) => `<option value="${u}" ${u === U[q] ? "selected" : ""}>${u}</option>`).join("");

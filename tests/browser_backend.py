@@ -40,6 +40,14 @@ async def main():
         # ---- signed out
         check("config is the lab project", (await pg.evaluate("window.__fakeConfig.url")).endswith("nsqwcgivsbbscwpmakev.supabase.co"))
         check("signed out: sign-in button", "Sign in" in await pg.inner_text("#acct") and not await pg.is_visible("#acct-pop"))
+        # feedback form works without signing in
+        await ui.page(pg, "about"); await pg.click("#fb-send"); await pg.wait_for_timeout(100)
+        check("feedback: empty message asks for text", "few words" in await pg.inner_text("#fb-msgout"))
+        await pg.fill("#fb-name", "A. Colleague"); await pg.fill("#fb-msg", "Please add a nano-DMA."); await pg.click("#fb-send")
+        await pg.wait_for_function("document.getElementById('fb-msgout').textContent.startsWith('Thank you')", timeout=10000)
+        fb = json.loads(await pg.evaluate("localStorage.getItem('fake_db')"))["feedback"]
+        check("feedback saved, form cleared", fb and fb[-1]["message"] == "Please add a nano-DMA." and fb[-1]["name"] == "A. Colleague" and await pg.input_value("#fb-msg") == "")
+        await ui.page(pg, "workspace")
         await pg.wait_for_function("document.getElementById('libstate').textContent !== 'Connecting…'", timeout=10000)
         check("signed out: library says sign in", (await pg.inner_text("#libstate")) == "Sign in to contribute")
         await pg.wait_for_function("document.getElementById('contribs').textContent.includes('CPC 3756')", timeout=10000)

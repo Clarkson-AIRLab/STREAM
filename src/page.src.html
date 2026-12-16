@@ -68,6 +68,14 @@ a.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .feedback { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: center; background: var(--accent-soft); border: 1px solid var(--rule); border-radius: var(--r); padding: 16px 18px; }
 .feedback p { color: var(--ink-2); max-width: 75ch; }
 .feedback ul { margin: 6px 0 0; padding-left: 1.2em; color: var(--ink-2); font-size: 0.86rem; }
+.feedback { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
+.fb-form { display: grid; gap: 0.6rem; }
+.fb-form label { display: grid; gap: 0.25rem; font-size: 0.85rem; }
+.fb-form input, .fb-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.fb-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
+@media (max-width: 760px) { .fb-row { grid-template-columns: minmax(0, 1fr); } }
+.fb-form .req { color: var(--ink-3); font-weight: 400; }
+.fb-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 @media (max-width: 640px) { .feedback { grid-template-columns: minmax(0, 1fr); } }
 footer .privacy { display: block; margin-top: 6px; }
 .sec-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
@@ -899,12 +907,25 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <h2 id="h-fb">Help shape STREAM</h2>
       <p>STREAM is being developed as an open tool for the aerosol community, and your feedback decides what comes next. Please tell us who you are and how you would use it. It takes about two minutes.</p>
       <ul>
-        <li>Your name, institution and role</li>
+        <li>Who you are: name, institution and role (optional)</li>
         <li>The instruments and setups you work with</li>
-        <li>What you would want STREAM to model, and anything that looks wrong</li>
+        <li>What you would want STREAM to model, and anything that looks wrong or is hard to use</li>
       </ul>
     </div>
-    <a class="btn primary" id="fb-link" href="#" target="_blank" rel="noopener">Give feedback</a>
+    <form class="fb-form" id="fb-form" novalidate>
+      <div class="fb-row">
+        <label>Name<input id="fb-name" maxlength="200" autocomplete="name"></label>
+        <label>Institution<input id="fb-inst" maxlength="200" autocomplete="organization"></label>
+        <label>Role<input id="fb-role" maxlength="200" placeholder="e.g. PhD student, instrument scientist"></label>
+      </div>
+      <label>Your feedback <span class="req">(required)</span>
+        <textarea id="fb-msg" rows="5" maxlength="5000" required placeholder="The instruments and setups you work with, what you'd want STREAM to model, anything that looks wrong or is hard to use."></textarea></label>
+      <label>Email, if you'd like a reply <span class="delta">(only the STREAM team sees it)</span><input id="fb-email" type="email" maxlength="320" autocomplete="email"></label>
+      <label class="fb-hp" aria-hidden="true">Leave this empty<input id="fb-hp" tabindex="-1" autocomplete="off"></label>
+      <div class="runbar"><button type="submit" class="btn primary" id="fb-send">Send feedback</button>
+        <span class="formmsg" id="fb-msgout" role="status"></span></div>
+      <p class="delta">Or email us instead: <a id="fb-link" href="#">open an email</a>.</p>
+    </form>
   </section>
 
   <footer>Prototype physics engine runs in your browser. Built-in models are implementations of the cited papers and have not yet been reviewed against experiments. Clarkson University · Center for Air and Aquatic Engineering and Science.
@@ -946,7 +967,28 @@ window.STREAM_SITE = {
       a.href = "mailto:" + cfg.feedbackEmail + "?subject=" + encodeURIComponent("STREAM feedback") + "&body=" + encodeURIComponent(body);
       a.removeAttribute("target");
     }
-    a.addEventListener("click", function () { window.streamTrack("feedback-click"); });
+    a.addEventListener("click", function () { window.streamTrack("feedback-email"); });
+    // the form: saved to the STREAM database (only editors can read it); email if the database can't be reached
+    const f = document.getElementById("fb-form"), out = document.getElementById("fb-msgout");
+    if (f) f.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      const v = (id) => document.getElementById(id).value.trim(), msg = v("fb-msg");
+      if (v("fb-hp")) { out.className = "formmsg ok"; out.textContent = "Thank you."; return; }   // a bot filled the hidden field
+      if (msg.length < 3) { out.className = "formmsg err"; out.textContent = "Write a few words of feedback first."; document.getElementById("fb-msg").focus(); return; }
+      const B = window.STREAM_BACKEND, btn = document.getElementById("fb-send");
+      btn.disabled = true; out.className = "formmsg"; out.textContent = "Sending…";
+      let ok = false;
+      try {
+        if (B && B.ready) await B.ready;
+        if (B && B.client) {
+          const r = await B.client.from("feedback").insert({ name: v("fb-name") || null, institution: v("fb-inst") || null, role: v("fb-role") || null, email: v("fb-email") || null, message: msg, page: "site" });
+          ok = !r.error;
+        }
+      } catch (err) { ok = false; }
+      btn.disabled = false;
+      if (ok) { window.streamTrack("feedback-sent"); f.reset(); out.className = "formmsg ok"; out.textContent = "Thank you. Your feedback reached the STREAM team."; }
+      else { out.className = "formmsg err"; out.innerHTML = "Couldn't send it from here. Please <a href=\"" + a.href.replace(/"/g, "&quot;") + "\">email it instead</a>; your text is still in the form."; }
+    });
   });
 })();
 </script>

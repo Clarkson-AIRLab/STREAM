@@ -65,6 +65,21 @@ async def main():
         check("adding a classifier makes a DMA block", "DMA" in await pg.inner_text("#dg-inspector"))
         await pg.select_option("#dg-add", "tube"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(200)
         check("Tubing starts drawing a tube", await pg.get_attribute("#dg-tube", "aria-pressed") == "true" and "click the block the tube starts from" in await pg.inner_text("#dg-applymsg"))
+        await pg.click("#dg-tube")   # stop drawing
+        # Delete key removes the selected block; Undo brings it back with its tubes
+        nb = await pg.locator("#dg-svg [data-node]").count(); ne = await pg.locator("#dg-svg .edgehit").count()
+        await pg.locator("#dg-svg [data-node]").nth(1).click(); await pg.wait_for_timeout(200)
+        await pg.keyboard.press("Delete"); await pg.wait_for_timeout(300)
+        check("Delete key removes the selected block", await pg.locator("#dg-svg [data-node]").count() == nb - 1 and "Deleted" in await pg.inner_text("#dg-applymsg"))
+        await pg.click("#dg-undo"); await pg.wait_for_timeout(300)
+        check("Undo brings back the block and its tubes", await pg.locator("#dg-svg [data-node]").count() == nb and await pg.locator("#dg-svg .edgehit").count() == ne)
+        await pg.locator("#dg-svg [data-node]").nth(1).click(); await pg.wait_for_timeout(200)
+        await pg.keyboard.press("Backspace"); await pg.wait_for_timeout(200)
+        await pg.keyboard.press("Meta+z" if sys.platform == "darwin" else "Control+z"); await pg.wait_for_timeout(300)
+        check("Backspace deletes too, and Ctrl/Cmd+Z undoes", await pg.locator("#dg-svg [data-node]").count() == nb)
+        await pg.locator("#dg-svg [data-node]").nth(1).click(); await pg.wait_for_timeout(200)
+        await pg.focus("#dgi-label"); await pg.keyboard.press("Backspace"); await pg.wait_for_timeout(200)
+        check("Backspace while typing in a field doesn't delete the block", await pg.locator("#dg-svg [data-node]").count() == nb)
         check("no page errors", not errs, "; ".join(errs[:3]))
         await b.close()
 
