@@ -2,23 +2,38 @@
     <div class="sec-head">
       <h2 id="h-diag">Setup diagram</h2>
       <span class="eyebrow" id="dg-src">Template · SMPS, long DMA</span>
-    </div>
-    <div class="dg-bar">
-      <label for="dg-tpl" class="eyebrow">Start from</label>
-      <select id="dg-tpl" aria-describedby="dg-tpl-desc"></select>
-      <button type="button" class="small" id="dg-upload-btn" aria-expanded="false" aria-controls="dg-upload-pop">Upload a schematic…</button>
-      <button type="button" class="small" id="dg-saved-btn" aria-expanded="false" aria-controls="dg-saved-pop">Saved setups</button>
-      <span class="delta" id="dg-tpl-desc"></span>
-    </div>
-    <div class="dg-pop" id="dg-upload-pop" hidden>
-      <label class="dg-drop" id="dg-drop" for="dg-file">
-        <b>Drop an image of your setup here, or choose a file</b>
-        <span>PNG, JPEG, WebP or GIF. A photo of a whiteboard sketch works. Claude reads the instruments and tubing and builds the diagram for you to check.</span>
-        <input type="file" id="dg-file" accept="image/png,image/jpeg,image/webp,image/gif">
-      </label>
-    </div>
-    <div class="dg-pop" id="dg-saved-pop" hidden>
-      <div class="dg-saved" id="dg-saved"><div class="empty">Saved setups appear here.</div></div>
+      <div class="menu-wrap">
+        <button type="button" class="btn small" id="dg-menu-btn" aria-expanded="false" aria-controls="dg-menu" aria-haspopup="true">Setup ▾</button>
+        <div class="menu-pop dg-menu" id="dg-menu" hidden>
+          <section>
+            <h4><label for="dg-tpl">Start from a template</label></h4>
+            <select id="dg-tpl" aria-describedby="dg-tpl-desc"></select>
+            <p class="delta" id="dg-tpl-desc"></p>
+          </section>
+          <section>
+            <h4>Your setups</h4>
+            <div class="dg-saved" id="dg-saved"><div class="empty">Saved setups appear here.</div></div>
+          <form id="dg-saveform" class="dg-saveform">
+            <label class="fl"><span>Save the current diagram as</span><input type="text" id="dg-name" placeholder="e.g. Clarkson chamber, SMPS + OPC"></label>
+            <label class="chk" id="dg-share-wrap" hidden><input type="checkbox" id="dg-share"> Publish now for everyone, under CC BY 4.0 (otherwise private; you can publish later)</label>
+            <div class="runbar"><button type="submit" class="small">Save setup</button><span class="formmsg" id="dg-savemsg"></span></div>
+          </form>
+          </section>
+          <section>
+            <h4>Build from a picture</h4>
+            <label class="dg-drop" id="dg-drop" for="dg-file">
+              <b>Drop an image of your setup, or choose a file</b>
+              <span>A photo of a whiteboard sketch works. Claude reads the instruments and tubing and builds the diagram for you to check.</span>
+              <input type="file" id="dg-file" accept="image/png,image/jpeg,image/webp,image/gif">
+            </label>
+          </section>
+          <section class="dg-menu-new">
+            <button type="button" class="small" id="dg-new" title="Clear the diagram and start again from an aerosol source">Start a new, empty setup</button>
+          </section>
+          <button type="button" id="dg-upload-btn" hidden></button><button type="button" id="dg-saved-btn" hidden></button>
+          <div id="dg-upload-pop"></div><div id="dg-saved-pop"></div>
+        </div>
+      </div>
     </div>
 
     <div class="dg-work">
@@ -28,15 +43,32 @@
           <button type="button" class="small" id="dg-addbtn">Add</button>
           <button type="button" class="small" id="dg-layout">Tidy layout</button>
           <button type="button" class="small" id="dg-tube" aria-pressed="false" title="Click the block the tube starts from, then the block it goes to">Draw tubing</button>
-          <span class="dg-units" role="group" aria-label="Units">Units
-            <select id="dg-u-len" aria-label="Length unit"></select><select id="dg-u-dia" aria-label="Tube diameter unit"></select><select id="dg-u-flow" aria-label="Flow unit"></select></span>
-          <button type="button" class="small" id="dg-new" title="Clear the diagram and start again from an aerosol source">Start a new setup</button>
+          <details class="dg-unitsmenu"><summary class="small">Units</summary>
+            <div class="dg-units" role="group" aria-label="Units">
+              <label>Length <select id="dg-u-len"></select></label><label>Tube diameter <select id="dg-u-dia"></select></label><label>Flow <select id="dg-u-flow"></select></label></div></details>
           <label class="chk" id="dg-trace-wrap" hidden><input type="checkbox" id="dg-trace"> Show schematic behind</label>
-          <span class="dg-hint" data-detail>Drag blocks to move. Drag from the dot on a block's right edge to another block to connect them. One block can feed several instruments: drag from its dot again for each.</span>
         </div>
         <div class="dg-scroll"><svg id="dg-svg" viewBox="0 0 960 420" role="img" aria-label="Diagram of the experimental setup"></svg></div>
         <div class="dg-path" id="dg-path"></div>
-        <div class="dg-probe" id="dg-probe" data-detail>
+      </div>
+      <div class="card dg-side">
+        <div id="dg-image-box" hidden>
+          <div class="sec-head"><h3>Uploaded schematic</h3><button type="button" class="small" id="dg-read">Read with Claude</button></div>
+          <img id="dg-img" alt="Uploaded schematic of the experimental setup">
+          <p class="formmsg" id="dg-readmsg"></p>
+        </div>
+        <div id="dg-inspector"><p class="delta">Select a block or a connection to edit it.</p></div>
+        <div class="dg-apply" hidden>
+          <div id="dg-summary" class="delta"></div>
+          <button type="button" class="primary" id="dg-apply">Apply to setup</button>
+        </div>
+      </div>
+    </div>
+    <dialog class="block-dlg" id="blockDlg" aria-labelledby="blockDlgH">
+      <div class="sec-head"><h2 id="blockDlgH">Inside this block</h2><button type="button" class="small" id="blockDlgClose">Close</button></div>
+      <p class="delta">The aerosol at this point, what this block passes or selects, and any measured data you attach here. Truth models; change them on the Models page.</p>
+      <div class="block-grid">
+        <div class="dg-probe" id="dg-probe">
           <div class="sec-head"><h3 id="dg-probe-title">Probe</h3><span class="eyebrow">Truth models · aerosol from the setup values</span></div>
           <p class="delta" id="dg-probe-empty">Select a block or a tube to see the aerosol at that point: at a block's outlet, or at the end of a tube.</p>
           <div id="dg-probe-body" hidden>
@@ -49,21 +81,7 @@
             </div>
           </div>
         </div>
-        <div class="dg-meas" id="dg-meas" data-detail hidden>
-          <div class="sec-head"><h3 id="dg-meas-title">Measured data at this point</h3><span class="eyebrow">compared with the simulation</span></div>
-          <div id="dg-mlist" class="dg-mlist"></div>
-          <div id="dg-mout" class="dg-mout"></div>
-          <div class="dg-madd">
-            <label class="fl"><span>Add measured data</span><select id="dg-mkind" class="wide"></select></label>
-            <div id="dg-mopts" class="dg-mopts"></div>
-            <div class="dg-io">
-              <label class="small filebtn">Choose file…<input type="file" id="dg-mfile" accept=".csv,.txt,.tsv,.dat,text/csv,text/plain"></label>
-              <span class="formmsg" id="dg-mmsg" role="status"></span>
-            </div>
-            <p class="dg-fmt" id="dg-mfmt"></p>
-          </div>
-        </div>
-        <details class="dg-tf" id="dg-tf" open data-detail>
+        <details class="dg-tf" id="dg-tf" open>
           <summary><h3 id="dg-tf-title">Transfer function</h3><span class="eyebrow">Truth models · this block alone</span></summary>
           <p class="delta" id="dg-tf-empty">Select a block or a tube to see its transfer function: the fraction of particles of each size that it passes, counts or selects.</p>
           <div id="dg-tf-body" hidden>
@@ -85,23 +103,19 @@
           </div>
         </details>
       </div>
-      <div class="card dg-side">
-        <div id="dg-image-box" hidden>
-          <div class="sec-head"><h3>Uploaded schematic</h3><button type="button" class="small" id="dg-read">Read with Claude</button></div>
-          <img id="dg-img" alt="Uploaded schematic of the experimental setup">
-          <p class="formmsg" id="dg-readmsg"></p>
+        <div class="dg-meas" id="dg-meas" hidden>
+          <div class="sec-head"><h3 id="dg-meas-title">Measured data at this point</h3><span class="eyebrow">compared with the simulation</span></div>
+          <div id="dg-mlist" class="dg-mlist"></div>
+          <div id="dg-mout" class="dg-mout"></div>
+          <div class="dg-madd">
+            <label class="fl"><span>Add measured data</span><select id="dg-mkind" class="wide"></select></label>
+            <div id="dg-mopts" class="dg-mopts"></div>
+            <div class="dg-io">
+              <label class="small filebtn">Choose file…<input type="file" id="dg-mfile" accept=".csv,.txt,.tsv,.dat,text/csv,text/plain"></label>
+              <span class="formmsg" id="dg-mmsg" role="status"></span>
+            </div>
+            <p class="dg-fmt" id="dg-mfmt"></p>
+          </div>
         </div>
-        <div id="dg-inspector"><p class="delta">Select a block or a connection to edit it.</p></div>
-        <div class="dg-apply">
-          <h3>Use in the simulation</h3>
-          <div id="dg-summary" class="delta"></div>
-          <div class="runbar"><button type="button" class="primary" id="dg-apply">Apply to setup</button><span class="formmsg" id="dg-applymsg"></span></div>
-          <form id="dg-saveform" class="dg-saveform">
-            <label class="fl"><span>Save this setup</span><input type="text" id="dg-name" placeholder="e.g. Clarkson chamber, SMPS + OPC"></label>
-            <label class="chk" id="dg-share-wrap" hidden><input type="checkbox" id="dg-share"> Share with everyone (otherwise only you can see it)</label>
-            <div class="runbar"><button type="submit" class="small">Save setup</button><span class="formmsg" id="dg-savemsg"></span></div>
-          </form>
-        </div>
-      </div>
-    </div>
+    </dialog>
   </section>

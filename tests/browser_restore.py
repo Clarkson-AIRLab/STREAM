@@ -2,6 +2,7 @@
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "tests" / "data"
 ok = True
@@ -19,15 +20,16 @@ async def main():
         await pg.wait_for_function(done, timeout=60000)
         check("first visit: default SMPS template", "SMPS, long DMA" in await pg.evaluate("document.getElementById('dg-src').textContent"))
         # build source -> APS, edit, attach a curve, set seed, run
-        await pg.click("#dg-new"); await pg.click("#dg-new"); await pg.wait_for_timeout(300)
+        await ui.menu_click(pg, "#dg-new"); await ui.menu_click(pg, "#dg-new"); await pg.wait_for_timeout(300)
         await pg.select_option("#dg-add", "inst"); await pg.click("#dg-addbtn"); await pg.wait_for_timeout(200)
         await pg.select_option("#dgi-type", "aps"); await pg.wait_for_timeout(200)
         await pg.click("#dg-tube"); await node(pg, "Aerosol source").click(); await node(pg, "APS").click(); await pg.wait_for_timeout(300)
         await pg.evaluate("document.querySelector('#dg-svg .edgehit').dispatchEvent(new MouseEvent('click', {bubbles: true}))"); await pg.wait_for_timeout(200)
         await pg.fill("#dge-length_m", "2.5"); await pg.select_option("#dge-material", "ss"); await pg.wait_for_timeout(200)
         await node(pg, "APS").click(); await pg.wait_for_timeout(200)
-        await pg.click("#viewToggle"); await pg.wait_for_timeout(200)
+        await ui.look(pg)
         await pg.select_option("#dg-mkind", "curve"); await pg.set_input_files("#dg-mfile", str(DATA / "aps_eff_psl.csv")); await pg.wait_for_timeout(500)
+        await ui.close_look(pg)
         await pg.fill("#seed", "7"); await pg.dispatch_event("#seed", "change")
         await pg.click("#run"); await pg.wait_for_function(done, timeout=60000); await pg.wait_for_timeout(800)
         # reload
@@ -42,7 +44,7 @@ async def main():
         await node(pg, "APS").click(); await pg.wait_for_timeout(300)
         check("measured curve restored", "aps_eff_psl" in await pg.inner_text("#dg-mlist"))
         # a template choice is restored too
-        await pg.select_option("#dg-tpl", "neutapps"); await pg.wait_for_timeout(500); await pg.wait_for_function(done, timeout=60000)
+        await ui.template(pg, "neutapps"); await pg.wait_for_timeout(500); await pg.wait_for_function(done, timeout=60000)
         await pg.reload(); await pg.wait_for_function(done, timeout=60000)
         check("template restored after reload", await pg.input_value("#dg-tpl") == "neutapps")
         check("no page errors", not errs, "; ".join(errs[:3]))

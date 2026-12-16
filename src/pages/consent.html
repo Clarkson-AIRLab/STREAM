@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Allow access to STREAM</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="../">STREAM</a>
+  <div class="eyebrow">Simulator of Train Response for Evaluating Aerosol Measurements</div>
+  <div id="view" class="card"><p class="muted">Loading…</p></div>
+  <p class="small muted">You can disconnect at any time: remove the connector in Claude's settings, and sign out of other sessions from your STREAM account.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script>
+(function () {
+  "use strict";
+  const CFG = /*CONFIG*/;
+  const view = document.getElementById("view");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const show = (h) => { view.innerHTML = h; };
+  const id = new URLSearchParams(location.search).get("authorization_id");
+  if (!window.supabase) { show(`<h1>Can't reach the sign-in service</h1><p>Check your connection and reload this page.</p>`); return; }
+  if (!id) { show(`<h1>Nothing to approve</h1><p>This page opens when an app such as Claude asks to connect to your STREAM account. Start from the app.</p><p><a href="../claude.html">How to use STREAM in Claude</a></p>`); return; }
+  const sb = window.supabase.createClient(CFG.url, CFG.publishable_key, { auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } });
+  const here = location.href.split("#")[0];
+
+  async function signInView(note) {
+    show(`<h1>Sign in to STREAM</h1>
+      <p>An app is asking to connect to your STREAM account. Sign in first; you'll then see what it's asking for and can allow or deny it.</p>
+      ${note ? `<p class="err">${esc(note)}</p>` : ""}
+      <div class="row"><button type="button" id="gh">Sign in with GitHub</button></div>
+      <form id="em" style="margin-top:1.2rem">
+        <label>Or get a sign-in link by email<input type="email" id="mail" required autocomplete="email" placeholder="you@university.edu"></label>
+        <label>Your name, as shown on what you share (first sign-in only)<input type="text" id="nm" maxlength="80" autocomplete="name"></label>
+        <button type="submit" id="send" class="ghost">Email me a sign-in link</button>
+        <p id="msg" class="small" role="status"></p>
+      </form>`);
+    document.getElementById("gh").onclick = () => sb.auth.signInWithOAuth({ provider: "github", options: { redirectTo: here } });
+    document.getElementById("em").onsubmit = async (e) => {
+      e.preventDefault();
+      const m = document.getElementById("msg"), mail = document.getElementById("mail").value.trim(), nm = document.getElementById("nm").value.trim();
+      document.getElementById("send").disabled = true; m.className = "small"; m.textContent = "Sending…";
+      const { error } = await sb.auth.signInWithOtp({ email: mail, options: { emailRedirectTo: here, shouldCreateUser: true, data: nm ? { full_name: nm } : undefined } });
+      document.getElementById("send").disabled = false;
+      if (error) { m.className = "small err"; m.textContent = error.status === 429 ? "Too many sign-in emails were sent recently. Wait a while, or sign in with GitHub." : error.message; }
+      else { m.className = "small ok"; m.textContent = `Sent. Open the link in ${mail} in this browser; it brings you back here.`; }
+    };
+  }
+
+  async function consentView() {
+    const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id);
+    if (error) { show(`<h1>This request can't be used</h1><p class="err">${esc(error.message)}</p><p>It may have expired. Go back to the app and connect again.</p>`); return; }
+    if (data && data.redirect_url && !data.authorization_id) { show(`<p>Already allowed. Returning to the app…</p>`); location.href = data.redirect_url; return; }
+    const c = data.client || {}, who = (data.user && data.user.email) || "your account";
+    const name = c.name || c.client_name || "An app";
+    let host = ""; try { host = new URL(data.redirect_uri).host; } catch (e) { host = data.redirect_uri || ""; }
+    show(`<h1>Allow ${esc(name)} to use STREAM as you?</h1>
+      <p>Signed in as <b>${esc(who)}</b>. After you allow it, <b>${esc(name)}</b> (returning to <code>${esc(host)}</code>) can:</p>
+      <ul class="scopes">
+        <li>run STREAM simulations, parametric studies and fits</li>
+        <li>read the setups, library entries and instrument streams your account can see</li>
+        <li>save setups, data and library entries to your account (private), and publish or unpublish them when you ask</li>
+      </ul>
+      <p class="small muted">It can't see your password or email address, and it can't change your account settings.</p>
+      <div class="row"><button type="button" id="ok">Allow</button><button type="button" id="no" class="ghost">Deny</button>
+        <button type="button" id="other" class="ghost" title="Sign out and use another account">Not you?</button></div>
+      <p id="msg" class="small" role="status"></p>`);
+    const act = async (fn) => {
+      document.getElementById("ok").disabled = document.getElementById("no").disabled = true;
+      const r = await fn(id, { skipBrowserRedirect: true });
+      if (r.error) { const m = document.getElementById("msg"); m.className = "small err"; m.textContent = r.error.message; document.getElementById("ok").disabled = document.getElementById("no").disabled = false; return; }
+      show(`<p>Done. Returning to ${esc(name)}…</p>`); location.href = r.data.redirect_url;
+    };
+    document.getElementById("ok").onclick = () => act((i, o) => sb.auth.oauth.approveAuthorization(i, o));
+    document.getElementById("no").onclick = () => act((i, o) => sb.auth.oauth.denyAuthorization(i, o));
+    document.getElementById("other").onclick = async () => { await sb.auth.signOut(); signInView(); };
+  }
+
+  (async () => {
+    const { data } = await sb.auth.getSession();
+    if (data && data.session) consentView(); else signInView();
+    sb.auth.onAuthStateChange((ev, s) => { if (ev === "SIGNED_IN" && s) consentView(); });
+  })();
+})();
+</script>
+</body>
+</html>

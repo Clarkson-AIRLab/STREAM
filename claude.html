@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use STREAM in Claude</title>
+<meta name="description" content="Connect STREAM, the aerosol measurement-train simulator, to Claude: simulations, parametric studies and fits from a chat.">
+<style>:root { --bg: #F4F6F8; --panel: #FFFFFF; --ink: #17202A; --ink-2: #4A5664; --ink-3: #7A8592; --rule: #D9DEE4; --accent: #1F5FA6; --accent-ink: #FFFFFF; --accent-soft: #E3EDF8; --ok: #2E7D4F; --warn: #9A6A00; --warn-soft: #FBF1DA; --err: #A33A2B;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111418; --panel: #181C21; --ink: #E6EAEE; --ink-2: #AEB7C1; --ink-3: #7F8994; --rule: #2E353D; --accent: #6FA3E0; --accent-ink: #0E1216; --accent-soft: #1C2A3A; --warn-soft: #3A2F14; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 1rem/1.55 var(--f-body); }
+main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.brand { font-weight: 700; letter-spacing: .04em; color: var(--ink); text-decoration: none; }
+.eyebrow { font: 500 .75rem/1.4 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+h1 { font-size: 1.7rem; line-height: 1.25; margin: .4rem 0 1rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 .6rem; }
+.card { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 1.25rem 1.4rem; margin: 1rem 0; }
+code, .mono { font-family: var(--f-mono); font-size: .88em; background: var(--accent-soft); padding: .1em .35em; border-radius: 4px; word-break: break-all; }
+.url { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.url code { font-size: .85rem; padding: .45rem .6rem; }
+button, .btn { font: inherit; font-size: .95rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: .5rem 1rem; cursor: pointer; text-decoration: none; display: inline-block; }
+button.ghost, .btn.ghost { background: transparent; color: var(--accent); }
+button:disabled { opacity: .55; cursor: default; }
+input { font: inherit; padding: .45rem .6rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); width: 100%; }
+label { display: grid; gap: .25rem; font-size: .9rem; margin: .5rem 0; }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+.muted { color: var(--ink-2); } .small { font-size: .85rem; }
+.note { background: var(--warn-soft); border-radius: 8px; padding: .7rem .9rem; font-size: .9rem; }
+.err { color: var(--err); } .ok { color: var(--ok); }
+ol li, ul li { margin: .35rem 0; }
+.scopes li { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./">STREAM</a>
+  <div class="eyebrow">Simulator of Train Response for Evaluating Aerosol Measurements</div>
+  <h1>Use STREAM in Claude</h1>
+  <p>STREAM simulates how a sampling train and its instruments (SMPS, APS, optical spectrometers) see an aerosol, and how inversion choices change the size distributions you report. With the STREAM connector, you can ask Claude to run those simulations, compare instruments, vary aerosol properties, and fit refractive index, density, shape factor or hygroscopicity to your own data, all from a chat.</p>
+  <p class="note">STREAM is a research prototype from the Clarkson University AIRLab and has not been validated. Check results that matter against measurements.</p>
+
+  <h2>1. Add the connector (once)</h2>
+  <div class="card">
+    <ol>
+      <li>In Claude (claude.ai or the Claude desktop app), open <b>Customize → Connectors</b>.</li>
+      <li>Click <b>+ Add</b>, then <b>Add custom connector</b>.</li>
+      <li>Name it <b>STREAM</b> and paste this URL:
+        <div class="url" style="margin:.5rem 0"><code id="u">https://nsqwcgivsbbscwpmakev.supabase.co/functions/v1/stream-mcp</code><button type="button" class="ghost" id="cp">Copy</button></div></li>
+      <li>Click <b>Add</b>, then <b>Connect</b>. A STREAM page opens: sign in with GitHub or an email link (no password needed), then click <b>Allow</b>.</li>
+    </ol>
+    <p class="small muted">Custom connectors work on every Claude plan; the Free plan allows one. On a Team or Enterprise plan, an owner may need to add the connector for the organization first (Organization settings → Connectors), after which you click <b>Connect</b>.</p>
+  </div>
+
+  <h2>2. Ask Claude</h2>
+  <p>Start a new chat. If Claude doesn't use STREAM on its own, mention it ("use STREAM") or switch it on under the <b>+</b> menu → Connectors. Some things to try:</p>
+  <div class="card">
+    <ul>
+      <li>"List the STREAM setups and describe the SMPS + UHSAS, POPS, CMASS one."</li>
+      <li>"Simulate the default SMPS setup for a 100 nm, σg 1.6 ammonium sulfate aerosol. How far off are inversions A and B, and why?"</li>
+      <li>"In the SMPS + optical setup, vary the refractive index from 1.40 to 1.70. Which instruments are sensitive, and by how much does the UHSAS median diameter shift?"</li>
+      <li>"How would the APS and the SMPS disagree for soot-like particles with shape factor 1.5 and density 1200?"</li>
+      <li>"Here are my SMPS and UHSAS distributions [paste a table]. Fit the refractive index and tell me how well it's constrained."</li>
+      <li>"Show me the last 10 scans from my APS stream and summarize how the concentration changed."</li>
+      <li>"Save this setup with a refractive index of 1.45 as 'Lab chamber, oil' so I can open it on the website."</li>
+    </ul>
+  </div>
+
+  <h2>What Claude can do with it</h2>
+  <ul>
+    <li><b>Simulate</b> a setup end to end: losses in the line, charging, DMA, CPC, APS and optical counting, with inversions A (simpler models) and B (current models).</li>
+    <li><b>Predict</b> what each instrument would report, and run <b>parametric studies</b> over refractive index, absorption, density, shape factor, κ, humidity or the size distribution.</li>
+    <li><b>Fit</b> measured distributions from several instruments at once, with uncertainty ranges and a warning when the data can't pin a property down.</li>
+    <li><b>Read</b> your saved setups, the model library and your live instrument streams, and <b>save</b> setups, measured data and curves to your account.</li>
+  </ul>
+  <p class="small muted">Claude acts as you: it sees only what your STREAM account can see. Everything it saves for you is private. It publishes something (for everyone, under CC BY 4.0, credited to you) only when you ask, and you can make it private again on the website or by asking Claude. Simulations take a few seconds; fits up to about a minute and a half.</p>
+
+  <h2>Questions</h2>
+  <p>Use the website: <a href="./">STREAM</a> (Feedback, or Contact us). To disconnect, remove the connector in Claude's Customize → Connectors.</p>
+</main>
+<script>
+  document.getElementById("cp").onclick = () => { navigator.clipboard.writeText(document.getElementById("u").textContent).then(() => { document.getElementById("cp").textContent = "Copied"; }); };
+</script>
+</body>
+</html>

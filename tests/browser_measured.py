@@ -5,6 +5,7 @@ Uses the made-up files in tests/data/.
 import asyncio, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "tests" / "data"
@@ -15,8 +16,10 @@ def check(name, cond, extra=""):
     print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
 
 async def select_node(pg, label):
+    await ui.close_look(pg)
     await pg.locator(f'#dg-svg [data-node][aria-label^="{label},"]').first.click()
     await pg.wait_for_timeout(400)
+    await ui.look(pg)
 
 async def add(pg, kind, file, **fields):
     await pg.select_option("#dg-mkind", kind)
@@ -37,10 +40,9 @@ async def main():
         await pg.goto("file://" + str(ROOT / "index.html"))
         done = "document.getElementById('status').textContent.startsWith('Done')"
         await pg.wait_for_function(done, timeout=60000)
-        await pg.click("#viewToggle")
-        await pg.select_option("#dg-tpl", "neutapps")
+        await ui.template(pg, "neutapps")
         await pg.wait_for_timeout(600)
-        await pg.click("#dg-apply") if await pg.locator("#dg-apply").count() else None
+        await pg.click("#run")
         await pg.wait_for_function(done, timeout=60000)
 
         # ---- APS efficiency from two test aerosols
@@ -91,14 +93,14 @@ async def main():
         check("save form present", g)
 
         # ---- start a new setup, then undo
-        await pg.click("#dg-new")
+        await ui.close_look(pg); await ui.menu_click(pg, "#dg-new")
         check("asks to confirm", "Confirm" in await pg.inner_text("#dg-new"))
-        await pg.click("#dg-new"); await pg.wait_for_timeout(400)
+        await ui.close_look(pg); await ui.menu_click(pg, "#dg-new"); await pg.wait_for_timeout(400)
         n = await pg.locator("#dg-svg [data-node]").count()
         check("new setup has only an aerosol source", n == 1, str(n))
         src = await pg.evaluate("document.getElementById('dg-src').textContent")
         check("source shown as New setup", "New setup" in src, src)
-        await pg.click("#dg-new"); await pg.wait_for_timeout(400)
+        await ui.close_look(pg); await ui.menu_click(pg, "#dg-new"); await pg.wait_for_timeout(400)
         n2 = await pg.locator("#dg-svg [data-node]").count()
         check("undo brings the previous diagram back", n2 > 1, str(n2))
         await select_node(pg, "APS")

@@ -249,7 +249,9 @@
     return { nodes, edges: sys.edges.map((e) => { const o = Object.assign({}, e); delete o.from; delete o.to; return ed(byK[e.from], byK[e.to], o); }) }; } }));
 
   // ------------------------------------------------------------ state
-  const st = { graph: null, sel: null, image: null, imageName: "", source: "", templateKey: null, dirty: false };
+  const st = { graph: null, sel: null, image: null, imageName: "", source: "", templateKey: null };
+  let dirty = false;
+  Object.defineProperty(st, "dirty", { get: () => dirty, set: (v) => { dirty = !!v; document.body.classList.toggle("dg-pending", dirty); }, enumerable: true });
 
   // ------------------------------------------------------------ path analysis
   function findPath(g, isTarget, mustPass) {
@@ -500,9 +502,17 @@
     const e = st.graph.edges.find((x) => x.id === b.dataset.flip); if (!e) return;
     [e.from, e.to] = [e.to, e.from]; changed(true);
   });
-  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Apply to setup or Run simulation."; } });
-  function select(s) { st.sel = s; render(); inspect(); scheduleProbe(); }
-  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Apply to setup, or Run simulation, to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
+  document.addEventListener("click", (ev) => { if (ev.target && ev.target.id === "dg-flowignore") { st.ignoreFlow = true; render(); $("dg-applymsg").textContent = "Flow problems ignored for this diagram. Run simulation to use it or Run simulation."; } });
+  // a second click on the same block within half a second opens Look inside (a real dblclick can be lost because
+  // the first click redraws the block)
+  let lastSel = { id: null, t: 0 };
+  function select(s) {
+    const now = Date.now(), again = s && s.kind === "node" && lastSel.id === s.id && now - lastSel.t < 450;
+    lastSel = { id: s && s.kind === "node" ? s.id : null, t: now };
+    st.sel = s; render(); inspect(); scheduleProbe();
+    if (again) openBlock();
+  }
+  function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Run simulation to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
@@ -576,9 +586,28 @@
       <p class="delta">${[hasIn && dIn != null && fl.in == null ? `Default inlet ${show(dIn)} ${U.flow}` : "", hasIn && sIn != null ? `Arriving: ${fmtQty(sIn, "flow")}` : hasIn ? "Arriving: set by what the block draws" : "", hasOut && sOut != null ? `Leaving: ${fmtQty(sOut, "flow")}` : ""].filter(Boolean).join(" · ")}</p>
       ${iss.map((i) => `<p class="formmsg err">${esc(i.text)}</p>`).join("")}</div>`;
   }
+  function openBlock() {
+    if (!st.sel) return;
+    const g = st.graph, it = st.sel.kind === "node" ? g.nodes.find((x) => x.id === st.sel.id) : null;
+    const e = st.sel.kind !== "node" ? g.edges[st.sel.i] || g.edges.find((x) => x.id === st.sel.id) : null;
+    $("blockDlgH").textContent = it ? `Inside: ${it.label}` : "Inside this tube";
+    const d = $("blockDlg"); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
+    window.streamTrack && window.streamTrack("look-inside");
+  }
+  $("blockDlgClose").addEventListener("click", () => $("blockDlg").close());
+  $("dg-svg").addEventListener("dblclick", (ev) => { if (st.sel && st.sel.kind === "node" && !$("blockDlg").open) setTimeout(openBlock, 0); });
   function inspect() {
+    inspectFields();
+    const box = $("dg-inspector");
+    if (st.sel && box && !box.querySelector(".dg-look")) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "small dg-look";
+      b.textContent = "Look inside this block"; b.title = "The aerosol at this point, the transfer function, and measured data you attach here. Double-click a block to open this too.";
+      b.addEventListener("click", openBlock); box.prepend(b);
+    }
+  }
+  function inspectFields() {
     const box = $("dg-inspector"), g = st.graph;
-    if (!st.sel) { box.innerHTML = `<p class="delta">Select a block or a connection to edit it.</p>`; return; }
+    if (!st.sel) { box.innerHTML = `<p class="delta">Click a block or a tube to edit it. Double-click a block to look inside it.</p><p class="delta">Add blocks with <b>Add</b>; connect them by dragging from a block's dot on its right edge, or with <b>Draw tubing</b>. <b>Setup ▾</b> has templates, your saved setups and saving.</p>`; return; }
     if (st.sel.kind === "node") {
       const n = g.nodes.find((x) => x.id === st.sel.id); if (!n) { st.sel = null; inspect(); return; }
       const T = TYPES[n.type] || TYPES.other;
@@ -803,7 +832,7 @@ Rules:
       st.templateKey = null;
       loadGraph(g, "Read from " + (st.imageName || "schematic"), null, false);
       const notes = Array.isArray(res.notes) ? res.notes.filter((x) => typeof x === "string").slice(0, 5) : [];
-      showRead(`Found ${g.nodes.length} components and ${g.edges.length} connections. Check them against the drawing, fix anything wrong, then select Apply to setup.${notes.length ? " Notes: " + notes.join(" ") : ""}`);
+      showRead(`Found ${g.nodes.length} components and ${g.edges.length} connections. Check them against the drawing, fix anything wrong, then Run simulation.${notes.length ? " Notes: " + notes.join(" ") : ""}`);
       $("dg-applymsg").textContent = "Not applied yet."; $("dg-applymsg").className = "formmsg";
     } catch (e) {
       const code = e && e.code;
@@ -861,16 +890,27 @@ Rules:
       renderSaved();
     }, () => { $("dg-saved").innerHTML = `<div class="empty">Saved setups are unavailable right now.</div>`; });
   }
+  // your own setups: private until you publish them (CC BY 4.0, credited to you); you can make them private again
+  const pubBtn = (s) => {
+    if (!window.STREAM_BACKEND || !me || s.by !== me || !s.visibility) return "";
+    return s.visibility === "public" ? `<span class="pill" title="Published${s.published ? " " + String(s.published).slice(0, 10) : ""}, CC BY 4.0">Public</span><button type="button" class="small" data-unpub="${s.id}">Make private</button>`
+      : `<span class="pill">Private</span><button type="button" class="small" data-pub="${s.id}" title="Publishing makes this setup visible to every STREAM user, under a CC BY 4.0 license credited to you. You can make it private again later.">Publish…</button>`;
+  };
   async function renderSaved() {
     const box = $("dg-saved");
     if (!db) { box.innerHTML = `<div class="empty">${window.STREAM_BACKEND ? "Saved setups are unavailable right now." : "Sign in to claude.ai to save setups and load ones others have shared."}</div>`; return; }
     if (!saved.length) { box.innerHTML = `<div class="empty">No saved setups yet. Build or upload one, then save it with a name.</div>`; return; }
     let names = {}; try { const ids = [...new Set(saved.map((s) => s.by).filter(Boolean))]; if (user && ids.length) names = await user.profiles(ids); } catch (e) { names = {}; }
     box.innerHTML = saved.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).map((s) => `<div class="row"><div class="nm"><b>${esc(s.name)}</b><small>${s.graph.nodes.length} blocks · ${esc((names[s.by] && names[s.by].name) || "Someone")} · ${esc(String(s.at || "").slice(0, 10))}${s.image ? " · with schematic" : ""}</small></div>
-      <span class="acts" style="display:flex;gap:6px"><button type="button" class="small" data-load="${s.id}">Load</button>${canEdit || (me && s.by === me) ? `<button type="button" class="small" data-rm="${s.id}">Remove</button>` : ""}</span></div>`).join("");
+      <span class="acts" style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="small" data-load="${s.id}">Load</button>${pubBtn(s)}${canEdit || (me && s.by === me) ? `<button type="button" class="small" data-rm="${s.id}">Remove</button>` : ""}</span></div>`).join("");
   }
   $("dg-saved").addEventListener("click", async (e) => {
-    const l = e.target.closest("[data-load]"), r = e.target.closest("[data-rm]");
+    const l = e.target.closest("[data-load]"), r = e.target.closest("[data-rm]"), pb = e.target.closest("[data-pub]"), up = e.target.closest("[data-unpub]");
+    if (pb && window.STREAM_BACKEND) {
+      if (pb.dataset.confirm !== "1") { pb.dataset.confirm = "1"; pb.textContent = "Publish under CC BY 4.0"; return; }
+      pb.disabled = true; try { await window.STREAM_BACKEND.setVisibility("setups", pb.dataset.pub, "public"); } catch (err) { pb.disabled = false; pb.textContent = "Couldn't publish"; } return;
+    }
+    if (up && window.STREAM_BACKEND) { up.disabled = true; try { await window.STREAM_BACKEND.setVisibility("setups", up.dataset.unpub, "private"); } catch (err) { up.disabled = false; up.textContent = "Couldn't change"; } return; }
     if (l) {
       const s = saved.find((x) => x.id === l.dataset.load); if (!s) return;
       const g = JSON.parse(JSON.stringify(s.graph));
@@ -892,8 +932,11 @@ Rules:
     const graph = { nodes: st.graph.nodes.map((n) => ({ id: n.id, type: n.type, label: n.label, x: Math.round(n.x), y: Math.round(n.y), params: n.params, userTF: n.userTF || null, meas: measOf(n).length ? measOf(n) : null })), edges: st.graph.edges.map((e) => Object.assign({}, e, { userTF: e.userTF || null, meas: measOf(e).length ? measOf(e) : null, exp: undefined })) };
     try {
       const share = !!(window.STREAM_BACKEND && $("dg-share").checked);
-      await db.collection("setups").add({ name: name.slice(0, 80), graph, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
-      m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and shared with everyone." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
+      // a ready-to-run copy of the simulation, for the Claude connector (the diagram is what the website reopens)
+      const lr = window.StreamUI && window.StreamUI.getLastRun && window.StreamUI.getLastRun();
+      const job = lr && lr.job ? Object.assign(JSON.parse(JSON.stringify(lr.job)), { measured: null }) : null;
+      await db.collection("setups").add({ name: name.slice(0, 80), graph, job, image: st.image || null, by: me || "", at: new Date().toISOString(), share });
+      m.textContent = !window.STREAM_BACKEND ? "Saved to the shared library." : share ? "Saved and published for everyone (CC BY 4.0)." : "Saved. Only you can see it."; m.className = "formmsg ok"; $("dg-name").value = "";
       setSource("Saved · " + name);
     } catch (err) {
       m.textContent = err && err.code === "not_signed_in" ? "Sign in (top of the page, with GitHub or email) to save setups." : err && err.code === "invalid_argument" ? "Your access level doesn't allow saving. Ask the owner for Contributor access." : err && err.code === "quota_exceeded" ? "The library is full. Remove an old setup first." : "Couldn't save. Try again in a moment.";
@@ -1667,7 +1710,7 @@ Rules:
       const ch = m.y.map((v, k) => k + 1), series = [{ name: `${m.name}: measured`, x: ch, y: m.y, color: M_COLORS[i % M_COLORS.length], width: 1.25, markers: m.y.length <= 120, at: (v) => m.y[Math.round(v) - 1] }];
       const notes = [];
       if (sim) series.push({ name: "Simulated, mean counts", x: sim.map((v, k) => k + 1), y: sim, color: "var(--ink-3)", dash: true, at: (v) => sim[Math.round(v) - 1] });
-      else notes.push("Apply the diagram to the setup so the simulation includes this instrument, then its simulated counts per channel appear here.");
+      else notes.push("Run the simulation with this instrument in the diagram; its simulated counts per channel then appear here.");
       if (sim && sim.length !== m.y.length) notes.push(`The file has ${m.y.length} channels and the simulated instrument ${sim.length}. Check the channel count (and merge setting) on this block.`);
       const tm = m.y.reduce((a, b) => a + (b || 0), 0), ts = sim ? sim.reduce((a, b) => a + (b || 0), 0) : NaN;
       const pos = m.y.concat(sim || []).filter((v) => v > 0), ymax = Math.max(...pos, 1) * 2, ymin = Math.max(Math.min(...pos, ymax) / 2, 0.1);
@@ -1685,6 +1728,7 @@ Rules:
 
   // ------------------------------------------------------------ used by the fit panel: put a fitted aerosol on the source block
   window.StreamDiagram = {
+    getGraph() { return st.graph ? JSON.parse(JSON.stringify(st.graph)) : null; },
     setSourceAerosol(a) {
       const s0 = st.graph && st.graph.nodes.find((x) => x.type === "source"); if (!s0) return;
       const P4 = (v) => (v == null || !isFinite(v) ? null : +(+v).toPrecision(4));
@@ -1697,13 +1741,13 @@ Rules:
   // ------------------------------------------------------------ start a new setup
   let undoGraph = null, newTimer = null;
   $("dg-new").addEventListener("click", () => {
-    const b = $("dg-new"), reset = () => { b.dataset.confirm = ""; b.dataset.mode = ""; b.textContent = "Start a new setup"; };
+    const b = $("dg-new"), reset = () => { b.dataset.confirm = ""; b.dataset.mode = ""; b.textContent = "Start a new, empty setup"; };
     clearTimeout(newTimer);
     if (b.dataset.mode === "undo" && undoGraph) {
       const u = undoGraph; undoGraph = null; reset();
       st.templateKey = u.templateKey; st.image = u.image; $("dg-image-box").hidden = !st.image; $("dg-trace-wrap").hidden = !st.image;
       loadGraph(u.graph, u.source, null, false);
-      $("dg-applymsg").textContent = u.applied ? "Previous diagram restored." : "Previous diagram restored. Apply to update the simulation."; $("dg-applymsg").className = "formmsg";
+      $("dg-applymsg").textContent = u.applied ? "Previous diagram restored." : "Previous diagram restored. Run simulation to update the results."; $("dg-applymsg").className = "formmsg";
       st.dirty = !u.applied;
       return;
     }
@@ -1712,7 +1756,7 @@ Rules:
     st.templateKey = null; st.image = null; imageBlob = null; $("dg-image-box").hidden = true; $("dg-trace-wrap").hidden = true;
     loadGraph({ nodes: [mk("source", null, 110, 210)], edges: [] }, "New setup", null, false);
     st.dirty = true;
-    $("dg-applymsg").textContent = "New setup: add components with Add, connect them by dragging from a block's dot, then Apply to setup."; $("dg-applymsg").className = "formmsg";
+    $("dg-applymsg").textContent = "New setup: add components with Add, connect them by dragging from a block's dot, then Run simulation."; $("dg-applymsg").className = "formmsg";
     b.dataset.confirm = ""; b.dataset.mode = "undo"; b.textContent = "Undo: bring back the previous diagram";
     newTimer = setTimeout(() => { if (b.dataset.mode === "undo") { undoGraph = null; reset(); } }, 20000);
   });
@@ -1753,7 +1797,7 @@ Rules:
     restoring = false;
     const applied = applyGraph() !== false;          // results follow the restored diagram when it can run
     st.dirty = !applied; render();
-    $("dg-applymsg").textContent = `Restored your last setup (saved ${new Date(last.savedAt).toLocaleString()}).` + (applied ? " The results below use it." : " Apply to setup or Run simulation to use it.") + (last.droppedMeasured ? " Its measured data were too large to keep in this browser." : "");
+    $("dg-applymsg").textContent = `Restored your last setup (saved ${new Date(last.savedAt).toLocaleString()}).` + (applied ? " The results below use it." : " Run simulation to use it.") + (last.droppedMeasured ? " Its measured data were too large to keep in this browser." : "");
     $("dg-applymsg").className = "formmsg";
   } else {
     st.templateKey = "smps";

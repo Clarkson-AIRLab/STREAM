@@ -2,6 +2,7 @@
 import asyncio, json, sys, tempfile
 from pathlib import Path
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import ui
 
 ROOT = Path(__file__).resolve().parent.parent
 ok = True
@@ -36,7 +37,7 @@ async def main():
         check("dust feeder fills two modes", await pg.input_value("#dgi-p-m2G") == "6000")
         info = await pg.inner_text("#dgi-modelinfo")
         check("source info marks typical values", "Estimated, not from the maker" in info and "output size distribution" in info, info[:200])
-        await pg.click("#dg-apply"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000)
+        await pg.click("#run"); await pg.wait_for_timeout(400); await pg.wait_for_function(done, timeout=60000)
         check("Apply carries density to Setup values", await pg.input_value("#rho") == "2650")
         check("Apply carries coarse mode to Setup values", await pg.input_value("#m2G") == "6000")
         # edit a property: becomes a custom source; save it as my source

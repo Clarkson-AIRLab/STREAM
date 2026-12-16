@@ -813,16 +813,44 @@
   }
 
   // Full experiment: simulate counts with the truth configuration, invert with two chosen configurations.
+  // job.part (optional): "smps", "aps" or "ops:<k>" runs one instrument only, so a server with a per-request
+  // CPU limit can spread one simulation over several requests. Without it everything runs, as in the page.
   function run(job) {
     const S = Setup(job.params, job.custom);
     const nTrue = lognormal(S.d, job.modes);
     const dil = Math.max(1, job.params.dil || 1);
+    const part = job.part || null, want = (k) => !part || part === k;
+    if (part === "aps" || /^ops:/.test(part || "")) {
+      const rnd = mulberry32((job.seed || 1) + 7919 * (part === "aps" ? 1 : 2 + (+part.split(":")[1] || 0)));
+      let aps = null, ops = [];
+      if (part === "aps" && job.aps) {
+        const a = job.aps, adil = Math.max(1, a.dil || 1), rows = S.apsForward(job.truth, a), amean = matvec(rows, nTrue).map((v) => v / adil);
+        const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice(), sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
+        aps = { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(S.apsInvert(acounts, job.cfgB, a)) };
+      }
+      if (/^ops:\d+$/.test(part)) {
+        const k = +part.split(":")[1], o = (job.ops || [])[k];
+        if (o) { const odil = Math.max(1, o.dil || 1), rows = S.opsForward(job.truth, o), omean = matvec(rows, nTrue).map((v) => v / odil);
+          const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice(), sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
+          ops = [{ name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(S.opsInvert(ocounts, job.cfgB, o)), range: [o.dmin, o.dmax] }]; }
+      }
+      return { d: Array.from(S.d), nTrue, aps, ops, part };
+    }
+    if (part === "smps-inv") {   // invert given SMPS counts with one model set (job.which "A" or "B")
+      const inv = S.invert(job.counts, job.which === "A" ? job.cfgA : job.cfgB);
+      inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil);
+      return { part, which: job.which, inv, info: { dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]] } };
+    }
+    if (part === "smps" || part === "smps-fwd") job = Object.assign({}, job, { aps: null, ops: [] });
     const { F, parts } = S.operator(job.truth, true);
     const mean = matvec(F, nTrue).map((v) => v / dil);
     const single = matvec(parts[0], nTrue).map((v) => v / dil);
     const rnd = mulberry32(job.seed || 1);
     // Measured scan data, when given, replace the simulated counts; the simulation is kept for comparison.
     const counts = job.measured ? S.binMeasured(job.measured) : job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
+    if (part === "smps-fwd") return { part, d: Array.from(S.d), nTrue, tBins: Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin), counts, mean, single,
+      info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, gfInst: growthFactor(100e-9, S.p.kappa, S.p.rh_inst, S.g.T),
+        impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth) } };
     const scale = (inv) => { inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil); return inv; };
     const invA = scale(S.invert(counts, job.cfgA));
     const invB = scale(S.invert(counts, job.cfgB));
@@ -942,6 +970,13 @@
       }
       return Object.assign(best, { KS });
     };
+    if (job.evalTheta) {   // one property set: best modes (1–3, by BIC) and χ²; a server drives the search over properties
+      if (job.warm) Object.assign(warm, job.warm);
+      const e = evalTheta(Object.assign({}, theta0, job.evalTheta));
+      const out = { c: e.c, M: e.M, nb: e.nb, bic: e.bic, modes: toModes(e.v), warm };
+      if (job.withPred) { out.pred = predict(e.KS, toModes(e.v)); out.grid = { d: Array.from(e.KS.S.d), n: Array.from(lognormal(e.KS.S.d, toModes(e.v))) }; out.eps = eps; }
+      return out;
+    }
     // properties: Nelder–Mead on properties scaled to [0, 1] within their bounds; all properties move together,
     // which matters because they trade off (e.g. density against shape factor, index against size)
     let th = Object.assign({}, theta0), cur = evalTheta(th);

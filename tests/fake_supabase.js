@@ -39,10 +39,12 @@ var supabase = (function () {
         this.rows.forEach(function (r) { t.push(Object.assign({ id: uid(), owner: u, created_at: new Date().toISOString(), reviewed: false }, r)); });
         save(); res = { data: null, error: null };
       }
-    } else if (this.op === "update") {   // like the real policy: profiles, own row only
-      var hit = t.filter(function (r) { return self.f.every(function (f) { return f(r); }) && u && self.t === "profiles" && r.id === u; });
-      hit.forEach(function (r) { Object.assign(r, self.vals); }); save();
-      res = { data: null, error: null };
+    } else if (this.op === "update") {   // like the real policies: own profile, own setups and library entries
+      var hit = t.filter(function (r) { return self.f.every(function (f) { return f(r); }) && u && (self.t === "profiles" ? r.id === u : r.owner === u); });
+      hit.forEach(function (r) { var was = r.visibility; Object.assign(r, self.vals);   // like the publishing trigger
+        if (r.visibility === "public" && was !== "public") { r.published_at = new Date().toISOString(); r.license = "CC-BY-4.0"; r.reviewed = false; }
+        if (r.visibility === "private") { r.published_at = null; r.license = null; } }); save();
+      res = { data: hit.map(function (r) { return { id: r.id }; }), error: null };
     } else if (this.op === "delete") {
       var gone = t.filter(function (r) { return self.f.every(function (f) { return f(r); }) && u && (r.owner === u || DB.editors.some(function (e) { return e.user_id === u; })); });
       DB[this.t] = t.filter(function (r) { return gone.indexOf(r) < 0; }); save();
