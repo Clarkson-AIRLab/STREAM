@@ -448,9 +448,9 @@
   svg.addEventListener("pointerdown", (ev) => {
     const port = ev.target.closest("[data-port]"), portIn = ev.target.closest("[data-port-in]"), node = ev.target.closest("[data-node]");
     if (port || portIn) { ev.preventDefault(); const id = port ? port.dataset.port : portIn.dataset.portIn, n = st.graph.nodes.find((x) => x.id === id);
-      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; svg.setPointerCapture(ev.pointerId); return; }
+      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } return; }
     if (node) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === node.dataset.node); const pt = svgPt(ev);
-      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; svg.setPointerCapture(ev.pointerId); }
+      drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } }
   });
   svg.addEventListener("pointermove", (ev) => {
     if (!drag) return; const pt = svgPt(ev);
