@@ -35,6 +35,8 @@
 #dg-svg .node text.t2 { font: 400 9.5px var(--f-mono); fill: var(--ink-3); letter-spacing: 0.04em; }
 #dg-svg .node { cursor: grab; }
 #dg-svg .port { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; cursor: crosshair; }
+#dg-svg .port.in { fill: var(--accent-soft); }
+#dg-svg .port:hover { stroke-width: 2.5; }
 #dg-svg .drag-line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; fill: none; }
 #dg-svg .node:focus-visible rect.box { stroke: var(--accent); stroke-width: 2.5; }
 .dg-path { font-size: 0.8rem; color: var(--ink-2); display: grid; gap: 4px; }
