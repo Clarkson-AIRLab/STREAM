@@ -4485,7 +4485,7 @@ window.STREAM_SITE = {
     dryer: { label: "Dryer", sim: "yes", params: [P("rh_out_pct", "Outlet RH", "%", 15), P("length_m", "Length", "m", 0.3), P("id_mm", "Flow path ⌀", "mm", 10)] },
     humidifier: { label: "Humidifier", sim: "pass", params: [] },
     mixing_chamber: { label: "Mixing chamber", sim: "pass", params: [] },
-    splitter: { label: "Flow splitter", sim: "pass", params: [P("exhaust", "Exhaust line", "", "yes", "exhaust")] },
+    splitter: { label: "Flow splitter", sim: "pass", params: [Object.assign(P("n_in", "Inlets", "", 1, "count"), { max: 4 }), Object.assign(P("n_out", "Outlets", "", 2, "count"), { max: 8 }), P("exhaust", "Exhaust line", "", "yes", "exhaust")] },
     valve: { label: "Valve", sim: "pass", params: [] },
     opc: { label: "OPC", sim: "no", params: [P("flow_lpm", "Sample flow", "L/min", 1), P("dmin_um", "Smallest size", "µm", 0.3), P("dmax_um", "Largest size", "µm", 10), P("channels", "Channels", "", 16)] },
     ops: { label: "Optical spectrometer", sim: "yes", params: [Object.assign(P("model", "Model", "", "", "model"), { mtype: "ops" }), P("wl_nm", "Light, nm or white", "", "633", "text"), P("angles", "Collection angles", "°", "30-150", "text"),
@@ -4762,10 +4762,33 @@ window.STREAM_SITE = {
   const svg = $("dg-svg");
   const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v)); if (parent) parent.appendChild(e); return e; };
   const edgeLabel = (e) => [e.length_m ? fmtQty(e.length_m, "len") : "", e.id_mm ? `⌀${fmtQty(e.id_mm, "dia")}` : "", +e.bends ? `${+e.bends} bend${+e.bends > 1 ? "s" : ""}` : "", e.flow_lpm ? fmtQty(e.flow_lpm, "flow") : ""].filter(Boolean).join(" · ");
+  // ports: a flow splitter has as many inlet and outlet circles as its settings say (each takes one tube);
+  // every other block has one of each. Tubes remember the circle they use (e.fp outlet, e.tp inlet).
+  const SPLIT_ROW = 20;
+  const portsOf = (n) => n && n.type === "splitter" ? { i: Math.max(1, Math.round(+n.params.n_in) || 1), o: Math.max(1, Math.round(+n.params.n_out) || 2) } : { i: 1, o: 1 };
+  const nh = (n) => { const p = portsOf(n); return Math.max(NH, Math.max(p.i, p.o) * SPLIT_ROW + 8); };
+  const portY = (n, k, cnt) => n.y - nh(n) / 2 + nh(n) * ((k || 0) + 0.5) / cnt;
+  // give every tube on a splitter its own circle; a setup saved before ports existed gets as many as it uses
+  function assignPorts(g) {
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    g.nodes.forEach((n) => {
+      if (n.type !== "splitter") return;
+      [["o", "from", "fp", "to", "n_out"], ["i", "to", "tp", "from", "n_in"]].forEach(([side, mine, key, other, pk]) => {
+        const es = g.edges.filter((e) => e[mine] === n.id && byId.has(e[other]));
+        if (es.length > portsOf(n)[side]) n.params[pk] = es.length;
+        const cnt = portsOf(n)[side], used = new Set();
+        es.forEach((e) => { const k = e[key]; if (Number.isInteger(k) && k >= 0 && k < cnt && !used.has(k)) used.add(k); else delete e[key]; });
+        es.filter((e) => e[key] == null).sort((a, b) => byId.get(a[other]).y - byId.get(b[other]).y).forEach((e) => { let k = 0; while (used.has(k)) k++; e[key] = k; used.add(k); });
+      });
+    });
+    g.edges.forEach((e) => { const f = byId.get(e.from), t = byId.get(e.to); if (f && f.type !== "splitter") delete e.fp; if (t && t.type !== "splitter") delete e.tp; });
+  }
+  // the circle nearest a point on a block's inlet or outlet side
+  const nearestPort = (n, y, side) => { const c = portsOf(n)[side]; let best = 0; for (let k = 1; k < c; k++) if (Math.abs(portY(n, k, c) - y) < Math.abs(portY(n, best, c) - y)) best = k; return best; };
   // every tube leaves a block's output circle (right edge) and enters the next block's input circle (left edge);
   // when the next block is behind or level with it, the curve swings out and around
-  function curve(a, b) {
-    const x1 = a.x + NW / 2 + 6, y1 = a.y, x2 = b.x - NW / 2 - 7, y2 = b.y;
+  function curve(a, b, e) {
+    const x1 = a.x + NW / 2 + 6, y1 = portY(a, e && e.fp, portsOf(a).o), x2 = b.x - NW / 2 - 7, y2 = portY(b, e && e.tp, portsOf(b).i);
     const k = Math.max(40, Math.abs(x2 - x1) / 2, x2 < x1 ? Math.min(160, Math.abs(y2 - y1) / 2 + 40) : 0);
     const d = `M${x1},${y1} C${x1 + k},${y1} ${x2 - k},${y2} ${x2},${y2}`;
     // label near the middle of the curve (cubic at t = 0.5)
@@ -4777,7 +4800,7 @@ window.STREAM_SITE = {
     if (!document.body.classList.contains("compact")) { svg.style.width = svg.style.height = ""; svg.setAttribute("viewBox", "0 0 960 420"); return; }
     if (drag && drag.kind === "move") return;
     const ns = st.graph.nodes; if (!ns.length) { svg.setAttribute("viewBox", "0 0 960 420"); return; }
-    let x0 = Math.min(...ns.map((n) => n.x)) - NW / 2 - 24, y0 = Math.min(...ns.map((n) => n.y)) - NH / 2 - 26, x1 = Math.max(...ns.map((n) => n.x)) + NW / 2 + 30, y1 = Math.max(...ns.map((n) => n.y)) + NH / 2 + 22;
+    let x0 = Math.min(...ns.map((n) => n.x)) - NW / 2 - 24, y0 = Math.min(...ns.map((n) => n.y - nh(n) / 2)) - 26, x1 = Math.max(...ns.map((n) => n.x)) + NW / 2 + 30, y1 = Math.max(...ns.map((n) => n.y + nh(n) / 2)) + 22;
     // never magnify the blocks past ~1.5× the page's text size: a small setup stays centred instead of ballooning
     // and never shrink them below ~0.75× it: a big setup scrolls inside the canvas instead of turning unreadable
     const t = window.streamTextScale ? window.streamTextScale() : 1, k = t * 1.5, box = svg.parentElement.getBoundingClientRect();
@@ -4791,7 +4814,7 @@ window.STREAM_SITE = {
   }
   window.addEventListener("stream:layout", () => { if (st.graph) render(); });
   function render() {
-    const g = st.graph; svg.innerHTML = ""; fitView();
+    const g = st.graph; assignPorts(g); svg.innerHTML = ""; fitView();
     const defs = el("defs", {}, svg);
     const mkr = el("marker", { id: "dg-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "8", markerHeight: "8", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", fill: "var(--ink-3)" }, mkr);
@@ -4808,7 +4831,7 @@ window.STREAM_SITE = {
     const eg = el("g", {}, svg);
     g.edges.forEach((e) => {
       const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b) return;
-      const c = curve(a, b);
+      const c = curve(a, b, e);
       const cls = "edge" + (onEdge.has(e.id) ? " onpath" : "") + (warnE.has(e.id) ? " flowwarn" : "") + (conductive(e.material) ? "" : " nonconductive") + (st.sel && st.sel.kind === "edge" && st.sel.id === e.id ? " sel" : "");
       el("path", { d: c.d, class: cls, "marker-end": onEdge.has(e.id) ? "url(#dg-arrow2)" : "url(#dg-arrow)" }, eg);
       const hit = el("path", { d: c.d, class: "edgehit", "data-edge": e.id, tabindex: "0", role: "button", "aria-label": `Connection ${a.label} to ${b.label}` }, eg);
@@ -4819,12 +4842,13 @@ window.STREAM_SITE = {
     g.nodes.forEach((n) => {
       const T = TYPES[n.type] || TYPES.other;
       const cls = "node" + (onPath.has(n.id) ? " onpath" : "") + (warnN.has(n.id) ? " flowwarn" : "") + (st.drawTube && st.drawTube.from === n.id ? " tubefrom" : "") + (T.sim === "no" ? " unsim" : "") + (st.sel && st.sel.kind === "node" && st.sel.id === n.id ? " sel" : "");
-      const grp = el("g", { class: cls, transform: `translate(${n.x - NW / 2},${n.y - NH / 2})`, "data-node": n.id, tabindex: "0", role: "button", "aria-label": `${n.label}, ${T.label}` }, svg);
-      el("rect", { class: "box", width: NW, height: NH, rx: 5 }, grp);
-      const t1 = el("text", { class: "t1", x: 10, y: 19 }, grp); t1.textContent = n.label.length > 19 ? n.label.slice(0, 18) + "…" : n.label;
-      const t2 = el("text", { class: "t2", x: 10, y: 35 }, grp); t2.textContent = (T.label.toUpperCase() + (T.sim === "no" ? " · NOT SIMULATED" : T.sim === "pass" ? " · PASS-THROUGH" : "")).slice(0, 26);
-      if (n.type !== "source") el("circle", { class: "port in", cx: 0, cy: NH / 2, r: 6, "data-port-in": n.id }, grp);
-      el("circle", { class: "port", cx: NW, cy: NH / 2, r: 6, "data-port": n.id }, grp);
+      const h = nh(n), pc = portsOf(n);
+      const grp = el("g", { class: cls, transform: `translate(${n.x - NW / 2},${n.y - h / 2})`, "data-node": n.id, tabindex: "0", role: "button", "aria-label": `${n.label}, ${T.label}` }, svg);
+      el("rect", { class: "box", width: NW, height: h, rx: 5 }, grp);
+      const t1 = el("text", { class: "t1", x: 12, y: h / 2 - 4 }, grp); t1.textContent = n.label.length > 19 ? n.label.slice(0, 18) + "…" : n.label;
+      const t2 = el("text", { class: "t2", x: 12, y: h / 2 + 12 }, grp); t2.textContent = (T.label.toUpperCase() + (T.sim === "no" ? " · NOT SIMULATED" : T.sim === "pass" ? " · PASS-THROUGH" : "")).slice(0, 26);
+      if (n.type !== "source") for (let k = 0; k < pc.i; k++) el("circle", { class: "port in", cx: 0, cy: h * (k + 0.5) / pc.i, r: 6, "data-port-in": n.id, "data-k": k }, grp);
+      for (let k = 0; k < pc.o; k++) el("circle", { class: "port", cx: NW, cy: h * (k + 0.5) / pc.o, r: 6, "data-port": n.id, "data-k": k }, grp);
       grp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select({ kind: "node", id: n.id }); } });
     });
     renderPath(pl);
@@ -4852,12 +4876,12 @@ window.STREAM_SITE = {
 
   // ------------------------------------------------------------ interaction: drag, connect, select
   function svgPt(ev) { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
-  function nodeAt(pt) { return st.graph.nodes.find((n) => Math.abs(pt.x - n.x) <= NW / 2 && Math.abs(pt.y - n.y) <= NH / 2); }
+  function nodeAt(pt) { return st.graph.nodes.find((n) => Math.abs(pt.x - n.x) <= NW / 2 + 7 && Math.abs(pt.y - n.y) <= nh(n) / 2); }
   let drag = null;
   svg.addEventListener("pointerdown", (ev) => {
     const port = ev.target.closest("[data-port]"), portIn = ev.target.closest("[data-port-in]"), node = ev.target.closest("[data-node]");
     if (port || portIn) { ev.preventDefault(); const id = port ? port.dataset.port : portIn.dataset.portIn, n = st.graph.nodes.find((x) => x.id === id);
-      drag = { kind: "link", from: n, into: !!portIn, line: el("path", { class: "drag-line" }, svg) }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } return; }
+      drag = { kind: "link", from: n, into: !!portIn, k: +((port || portIn).dataset.k) || 0, line: el("path", { class: "drag-line" }, svg) }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } return; }
     if (node) { ev.preventDefault(); const n = st.graph.nodes.find((x) => x.id === node.dataset.node); const pt = svgPt(ev);
       drag = { kind: "move", n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false, x0: ev.clientX, y0: ev.clientY, nx0: n.x, ny0: n.y }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } }
   });
@@ -4867,16 +4891,16 @@ window.STREAM_SITE = {
       // a click is not a drag: moving less than 5 screen pixels keeps the block where it was and selects it
       if (!drag.moved && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 5) return;
       drag.moved = true;
-      drag.n.x = Math.min(Math.max(pt.x - drag.dx, NW / 2), VW - NW / 2); drag.n.y = Math.min(Math.max(pt.y - drag.dy, NH / 2), VH - NH / 2); render();
-    } else { const a = drag.from, ax = drag.into ? a.x - NW / 2 : a.x + NW / 2; drag.line.setAttribute("d", `M${ax},${a.y} L${pt.x},${pt.y}`); }
+      drag.n.x = Math.min(Math.max(pt.x - drag.dx, NW / 2), VW - NW / 2); drag.n.y = Math.min(Math.max(pt.y - drag.dy, nh(drag.n) / 2), VH - nh(drag.n) / 2); render();
+    } else { const a = drag.from, ax = drag.into ? a.x - NW / 2 : a.x + NW / 2, ay = portY(a, drag.k, drag.into ? portsOf(a).i : portsOf(a).o); drag.line.setAttribute("d", `M${ax},${ay} L${pt.x},${pt.y}`); }
   });
   let lastUp = 0;
   svg.addEventListener("pointerup", (ev) => {
     if (!drag) return; const d = drag; drag = null; lastUp = Date.now();
     try { svg.releasePointerCapture(ev.pointerId); } catch (e) { /* not captured */ }
     if (d.kind === "move") { if (!d.moved) { if (st.drawTube) tubeClick(d.n); else select({ kind: "node", id: d.n.id }); } else changed(false); return; }
-    const target = nodeAt(svgPt(ev)); d.line.remove();
-    if (target && target.id !== d.from.id) { if (d.into) connect(target.id, d.from.id); else connect(d.from.id, target.id); } else render();
+    const up = svgPt(ev), target = nodeAt(up); d.line.remove();
+    if (target && target.id !== d.from.id) { if (d.into) connect(target.id, d.from.id, { tp: d.k, fp: nearestPort(target, up.y, "o") }); else connect(d.from.id, target.id, { fp: d.k, tp: nearestPort(target, up.y, "i") }); } else render();
   });
   // a click on empty canvas clears the selection. Safari sends the click that ends a block press to the canvas
   // (it held the pointer capture), so a click right after a press, or one over a block, is not an empty-canvas click.
@@ -4929,14 +4953,22 @@ window.STREAM_SITE = {
   });
   // a tube drawn backwards (into the source, or out of an instrument that only takes air in) is turned round
   const ENDS = ["aps", "ops", "opc", "cpc", "sensor", "electrometer", "filter", "pump"];
-  function connect(a, b) {
-    const A = st.graph.nodes.find((n) => n.id === a), Bn = st.graph.nodes.find((n) => n.id === b);
-    let flipped = false;
-    if (A && Bn && (Bn.type === "source" || (ENDS.includes(A.type) && !ENDS.includes(Bn.type))) && A.type !== "source") { [a, b] = [b, a]; flipped = true; }
+  function connect(a, b, at) {
+    let A = st.graph.nodes.find((n) => n.id === a), Bn = st.graph.nodes.find((n) => n.id === b);
+    let flipped = false; at = at || {};
+    if (A && Bn && (Bn.type === "source" || (ENDS.includes(A.type) && !ENDS.includes(Bn.type))) && A.type !== "source") { [a, b] = [b, a]; [A, Bn] = [Bn, A]; at = {}; flipped = true; }
     if (st.graph.edges.some((e) => e.from === a && e.to === b)) { render(); return; }
+    // a splitter takes one tube per circle: when all are used, say how to add one
+    const full = (n, side) => n && n.type === "splitter" && st.graph.edges.filter((e) => (side === "o" ? e.from : e.to) === n.id).length >= portsOf(n)[side];
+    const fullMsg = (n, side) => { const c = portsOf(n)[side], w = side === "o" ? "outlet" : "inlet"; $("dg-applymsg").textContent = `All ${c} ${w}${c === 1 ? "" : "s"} of ${n.label} are in use. Raise ${side === "o" ? "Outlets" : "Inlets"} in its settings to connect another tube.`; $("dg-applymsg").className = "formmsg warn"; render(); };
+    if (full(A, "o")) return fullMsg(A, "o");
+    if (full(Bn, "i")) return fullMsg(Bn, "i");
+    // a circle that already has a tube passes the new one to the next free circle
+    const free = (n, side, key, want) => { if (!n || n.type !== "splitter") return undefined; const used = new Set(st.graph.edges.filter((e) => (side === "o" ? e.from : e.to) === n.id).map((e) => e[key])); if (Number.isInteger(want) && !used.has(want)) return want; let k = 0; while (used.has(k)) k++; return k; };
     const e = { id: nid(), from: a, to: b, length_m: null, id_mm: null, bends: null, flow_lpm: null, material: null };
+    const fp = free(A, "o", "fp", at.fp), tp = free(Bn, "i", "tp", at.tp); if (fp != null) e.fp = fp; if (tp != null) e.tp = tp;
     st.graph.edges.push(e); st.sel = { kind: "edge", id: e.id }; changed(true);
-    if (flipped) { $("dg-applymsg").textContent = `Tubes run in the flow direction, so this one goes from ${Bn.label} to ${A.label}.`; $("dg-applymsg").className = "formmsg"; }
+    if (flipped) { $("dg-applymsg").textContent = `Tubes run in the flow direction, so this one goes from ${A.label} to ${Bn.label}.`; $("dg-applymsg").className = "formmsg"; }
   }
   // tubes that point the wrong way: into a source, or out of an instrument into something that isn't one
   function backwardEdges(g) {
@@ -4971,6 +5003,7 @@ window.STREAM_SITE = {
       return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="catalog" ${v !== "community" ? "selected" : ""}>Catalog</option>${cr ? `<option value="community" ${v === "community" ? "selected" : ""}>Community-corrected (${cr.datasets} datasets, ${cr.contributors} groups)</option>` : `<option value="catalog" disabled>Community-corrected: none yet for this model</option>`}</select></div>`;
     }
     if (p.kind === "model") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${modelOptions(p.mtype || "cpc", v)}</select></div>`;
+    if (p.kind === "count") { const c = Math.max(1, Math.round(+v) || p.def); return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}">${Array.from({ length: p.max }, (_, i) => `<option value="${i + 1}" ${i + 1 === c ? "selected" : ""}>${i + 1}</option>`).join("")}</select></div>`; }
     if (p.kind === "exhaust") return `<div class="fld"><label for="${idp}">${p.label}</label><select id="${idp}" data-p="${p.key}"><option value="yes" ${v !== "no" ? "selected" : ""}>Yes: extra flow leaves here</option><option value="no" ${v === "no" ? "selected" : ""}>No: all flow goes to the outlets</option></select></div>`;
     const q = qtyOf(p.unit, p.key), unit = q ? U[q] : p.unit;
     const inUse = SRC_FIELDS[p.key] && $(SRC_FIELDS[p.key]) ? $(SRC_FIELDS[p.key]).value : "";
@@ -5091,6 +5124,12 @@ window.STREAM_SITE = {
       });
       box.querySelectorAll("[data-p]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
         const p = T.params.find((x) => x.key === inp.dataset.p);
+        if (p.kind === "count") {
+          // fewer circles than tubes would leave a tube with nowhere to attach: say which tubes to remove first
+          const side = p.key === "n_out" ? "from" : "to", used = g.edges.filter((e) => e[side] === n.id).length, want = +inp.value;
+          if (want < used) { inp.value = String(n.params[p.key] || used); $("dg-applymsg").textContent = `${n.label} has ${used} ${p.key === "n_out" ? "outlet" : "inlet"} tubes connected. Delete ${used - want === 1 ? "one" : used - want} of them first, then lower ${p.label}.`; $("dg-applymsg").className = "formmsg warn"; return; }
+          n.params[p.key] = want; changed(true); return;
+        }
         n.params[p.key] = p.kind === "num" ? (inp.value === "" ? p.def : fromDisp(parseFloat(inp.value), qtyOf(p.unit, p.key))) : inp.value;
         if (p.key === "column") n.params.loss_m = inp.value === "nano" ? 3.6 : 13;
         if (p.key === "model") { const m = findModel(n.type, inp.value); if (m) { Object.assign(n.params, modelValues(n.type, m)); if (n.label === T.label || (n.type === "cpc" && /^CPC\b/.test(n.label)) || (n.type === "source" && n.params._autoLabel === n.label)) { n.label = n.type === "cpc" ? "CPC " + m.model : n.type === "source" ? m.model.split(",")[0].slice(0, 40) : m.model; if (n.type === "source") n.params._autoLabel = n.label; } } }
