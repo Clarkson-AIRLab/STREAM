@@ -25,6 +25,15 @@ async def main():
         bx = await inst.locator("rect.box").bounding_box(); x, y = bx["x"] + bx["width"] / 2, bx["y"] + bx["height"] / 2
         await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 2, y + 1); await pg.mouse.up(); await pg.wait_for_timeout(300)
         check("jittery click selects the block and doesn't move it", await pg.is_visible("#dgi-type") and abs((await inst.locator("rect.box").bounding_box())["x"] - bx["x"]) < 2)
+        # Safari: the click that ends a block press goes to the <svg> (pointer capture); it must not deselect
+        await pg.click("#dg-svg", position={"x": 5, "y": 5}); await pg.wait_for_timeout(500)
+        bx = await inst.locator("rect.box").bounding_box(); cx, cy = bx["x"] + bx["width"] / 2, bx["y"] + bx["height"] / 2
+        await inst.dispatch_event("pointerdown", {"pointerId": 7, "clientX": cx, "clientY": cy, "bubbles": True})
+        await pg.evaluate(f"""() => {{ const s = document.getElementById('dg-svg');
+          s.dispatchEvent(new PointerEvent('pointerup', {{ pointerId: 7, clientX: {cx}, clientY: {cy}, bubbles: true }}));
+          s.dispatchEvent(new MouseEvent('click', {{ clientX: {cx}, clientY: {cy}, bubbles: true }})); }}""")
+        await pg.wait_for_timeout(300)
+        check("Safari-style click (sent to the canvas) keeps the block selected", await pg.is_visible("#dgi-type"))
         await pg.select_option("#dgi-type", "aps"); await pg.wait_for_timeout(300)
         aps = pg.locator('#dg-svg [data-node][aria-label^="APS"]')
         check("Type CPC → APS: block becomes an APS", await aps.count() == 1 and "is now an APS" in await pg.inner_text("#dg-applymsg"), await pg.inner_text("#dg-applymsg"))
