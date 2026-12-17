@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Use STREAM in Claude</title>
 <meta name="description" content="Connect STREAM, the aerosol measurement-train simulator, to Claude: simulations, parametric studies and fits from a chat.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>/*CSS*/</style>
 </head>
 <body>
@@ -48,10 +49,25 @@
     <li><b>Fit</b> measured distributions from several instruments at once, with uncertainty ranges and a warning when the data can't pin a property down.</li>
     <li><b>Read</b> your saved setups, the model library and your live instrument streams, and <b>save</b> setups, measured data and curves to your account.</li>
   </ul>
-  <p class="small muted">Claude acts as you: it sees only what your STREAM account can see. Everything it saves for you is private. It publishes something (for everyone, under CC BY 4.0, credited to you) only when you ask, and you can make it private again on the website or by asking Claude. Simulations take a few seconds; fits up to about a minute and a half.</p>
+  <p>The connector has 14 tools. Ten only read or calculate. Four change something in your account:</p>
+  <ul>
+    <li><b>Save a setup</b>, <b>Save measured data</b> and <b>Add measured data to the library</b> add a new item. It is private unless you ask to publish it.</li>
+    <li><b>Publish or make private</b> changes who can see one of your own items.</li>
+  </ul>
+  <p>The connector can't delete anything. Do that on the website.</p>
+  <p class="small muted">Claude acts as you: it sees only what your STREAM account can see. Publishing makes an item visible to everyone under CC BY 4.0, credited to you. Ask Claude to keep it private if you are unsure; you can also make it private again on the website or by asking Claude. Simulations take a few seconds; fits up to about a minute and a half.</p>
 
-  <h2>Questions</h2>
-  <p>Use the website: <a href="./">STREAM</a> (Feedback, or Contact us). To disconnect, remove the connector in Claude's Customize → Connectors.</p>
+  <h2>If something goes wrong</h2>
+  <ul>
+    <li><b>The sign-in email doesn't arrive.</b> Check spam, wait a few minutes, or sign in with GitHub. Open the link in the same browser you started from.</li>
+    <li><b>"This request can't be used."</b> The sign-in page expired. Go back to Claude and click Connect again.</li>
+    <li><b>"A calculation step didn't finish," or "Bad Gateway."</b> STREAM is busy. Ask Claude to try again, or to use fewer steps.</li>
+    <li><b>A property isn't fitted.</b> Your instruments can't determine it. Refractive index needs an optical counter, absorption needs two, density needs an APS and another instrument, shape factor needs an APS and an SMPS, and κ needs instruments at different humidity.</li>
+    <li><b>Claude says it can't find a saved setup.</b> Check that you signed in to the connector with the same account as on the website.</li>
+  </ul>
+
+  <h2>Privacy and support</h2>
+  <p>Read the <a href="privacy.html">privacy policy</a>. For help, or to report a security problem, email <a href="mailto:sdhaniya@clarkson.edu">sdhaniya@clarkson.edu</a>. You can also report problems on <a href="https://github.com/Clarkson-AIRLab/STREAM/issues">GitHub</a>. To disconnect, remove the connector in Claude's Customize → Connectors.</p>
 </main>
 <script>
   document.getElementById("cp").onclick = () => { navigator.clipboard.writeText(document.getElementById("u").textContent).then(() => { document.getElementById("cp").textContent = "Copied"; }); };

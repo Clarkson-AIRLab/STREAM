@@ -60,6 +60,9 @@ const sim = await tool("simulate", { setup: "smps-optical", points: 10 });
 check("simulate: four instruments with A/B", sim.instruments?.length === 4 && sim.instruments.every((i: any) => i.totals.inversion_B.N_cm3 > 0), sim.error || "");
 const smpsB = sim.instruments?.[0].totals.number_difference.B;
 check("simulate: SMPS inversion B within 10% of truth", smpsB && Math.abs(parseFloat(smpsB)) < 10, smpsB);
+const amb = await tool("simulate", { setup: "ambient", points: 5 });
+const apsT = amb.instruments?.find((i: any) => i.instrument === "APS")?.totals;
+check("simulate: APS totals over one range, B within 25% of truth", apsT?.range_nm?.[0] === 1000 && Math.abs(apsT.inversion_B.N_cm3 / apsT.truth.N_cm3 - 1) < 0.25, JSON.stringify(apsT));
 console.log("   simulate took", Date.now() - t, "ms", JSON.stringify(sim.instruments?.map((i: any) => [i.instrument, i.totals.number_difference])));
 
 const pr = await tool("predict_instruments", { setup: "smps-optical", aerosol: { refractive_index_real: 1.45 } });

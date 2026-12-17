@@ -8,25 +8,29 @@
 // token, so row-level security decides what each user sees, exactly as on the website.
 //
 // Edge functions get 2 s of CPU per request, and one STREAM simulation needs more. Heavy work is
-// therefore split: this function calls itself ("compute" requests, same user token) for each
-// piece (one instrument of a simulation, one step of a study, one property set of a fit) and
-// assembles the answer. Waiting on those calls costs wall time, not CPU.
+// therefore split: this function calls `stream-compute` (same user token) for each piece (one
+// instrument of a simulation, one step of a study, one property set of a fit) and assembles the
+// answer. Waiting on those calls costs wall time, not CPU. The pieces run in a separate function
+// because requests to one function share workers: a calculation that reached the CPU limit used to
+// take the waiting MCP request down with it (status 546, seen in Claude as "Bad Gateway").
 //
-// Deploy: supabase functions deploy stream-mcp --no-verify-jwt (the function checks tokens itself).
+// Deploy stream-compute first, then this one:
+//   supabase functions deploy stream-compute --no-verify-jwt
+//   supabase functions deploy stream-mcp --no-verify-jwt     (both check tokens themselves)
 
-import "./engine.js";
+import { computeLocal } from "./compute.ts";
 import { TEMPLATES } from "./templates.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
-const ENGINE: Any = (globalThis as Any).STREAM;
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const PUB_KEY = (() => {
   try { const k = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}").default; if (k) return k as string; } catch { /* fall back */ }
   return Deno.env.get("SUPABASE_ANON_KEY")!;
 })();
 const SELF = `${SB_URL}/functions/v1/stream-mcp`;
+const COMPUTE = `${SB_URL}/functions/v1/stream-compute`;
 const SITE = "https://clarkson-airlab.github.io/STREAM";
 const RESOURCE_META = `${SELF}/.well-known/oauth-protected-resource`;
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -34,7 +38,7 @@ const LN10 = Math.log(10);
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, mcp-protocol-version, mcp-session-id, x-stream-compute",
+  "Access-Control-Allow-Headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Expose-Headers": "www-authenticate, mcp-session-id",
 };
@@ -63,26 +67,24 @@ const unauthorized = () =>
     { "WWW-Authenticate": `Bearer realm="STREAM", resource_metadata="${RESOURCE_META}"` });
 
 // ------------------------------------------------------------------------------- compute pieces
-function computeLocal(op: string, p: Any): Any {
-  if (op === "run") return ENGINE.run(p.job);
-  if (op === "predict") return ENGINE.retrieve(Object.assign({}, p.job, { predictOnly: true }));
-  if (op === "eval") return ENGINE.retrieve(p.job);
-  throw new Error("unknown compute op " + op);
-}
 async function compute(ctx: Ctx, op: string, payload: Any): Promise<Any> {
   if (TEST) return JSON.parse(JSON.stringify(computeLocal(op, JSON.parse(JSON.stringify(payload)))));
-  let last: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {      // one retry: a cold worker can be slow to start
-    const r = await fetch(SELF, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ctx.token}`, "x-stream-compute": "1" },
-      body: JSON.stringify({ op, ...payload }),
-    });
-    if (r.ok) return await r.json();
-    last = `${r.status} ${(await r.text()).slice(0, 200)}`;
-    if (r.status < 500) break;
+  let last = "";
+  for (let attempt = 0; attempt < 4; attempt++) {      // a worker can be cold, or stopped at its CPU limit; a new one is tried
+    if (attempt) await new Promise((ok) => setTimeout(ok, 200 * 2 ** attempt + 200 * Math.random()));
+    try {
+      const r = await fetch(COMPUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${ctx.token}` },
+        body: JSON.stringify({ op, ...payload }),
+      });
+      if (r.ok) return await r.json();
+      last = `${r.status} ${(await r.text()).slice(0, 200)}`;
+      if (r.status < 500 && r.status !== 429) break;
+    } catch (e) { last = String((e as Error)?.message || e); }
   }
-  throw new Error(`a computation step failed (${last})`);
+  console.error("compute failed", op, last);
+  throw new Error("A calculation step didn't finish; STREAM may be busy. Try again in a minute, or with fewer steps.");
 }
 
 // ------------------------------------------------------------------------------ setups and jobs
@@ -251,12 +253,12 @@ const TOOLS: Any[] = [
       since: { type: "string", description: "ISO time; default: latest scans" }, limit: { type: "integer", default: 10, maximum: 200 },
       full: { type: "boolean", default: false, description: "include every bin, not only summaries" } } }, annotations: { readOnlyHint: true } },
   { name: "save_setup", title: "Save a setup",
-    description: "Save a setup (a template or a saved setup, optionally with a different aerosol) under a new name in the user's STREAM account, so it can be opened on the website or used again. Saved private.",
+    description: "Save a setup (a template or a saved setup, optionally with a different aerosol) under a new name in the user's STREAM account, so it can be opened on the website or used again. Private unless publish is true.",
     inputSchema: { type: "object", required: ["name", "from_setup"], properties: { name: { type: "string" }, from_setup: setupArg, aerosol: aerosolSchema,
       publish: { type: "boolean", default: false, description: PUBLISH_TEXT } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } },
   { name: "save_dataset", title: "Save measured data",
-    description: "Save measured size distributions (one or more instruments, as each reports them) to the user's STREAM account, private, so they can be fitted again or opened on the website (Fit to your data → Open saved data).",
+    description: "Save measured size distributions (one or more instruments, as each reports them) to the user's STREAM account (private unless publish is true), so they can be fitted again or opened on the website (Fit to your data → Open saved data).",
     inputSchema: { type: "object", required: ["name", "setup", "data"], properties: { name: { type: "string" }, setup: Object.assign({}, setupArg, { description: setupArg.description + " The instruments must be in this setup." }), data: dataItems,
       notes: { type: "string", description: "conditions, dates, aerosol" }, publish: { type: "boolean", default: false, description: PUBLISH_TEXT } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } },
@@ -264,9 +266,9 @@ const TOOLS: Any[] = [
     description: "Publish one of the user's own setups, library entries or datasets (public, CC BY 4.0, credited to them, marked unreviewed until an editor checks it), or make it private again. " + PUBLISH_TEXT + " Copies others already downloaded stay with them.",
     inputSchema: { type: "object", required: ["type", "id", "public"], properties: { type: { type: "string", enum: ["setup", "library_entry"], description: "datasets are library entries" },
       id: { type: "string" }, public: { type: "boolean" } } },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true } },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true } },
   { name: "add_library_entry", title: "Add measured data to the library",
-    description: "Add a measured curve to the user's STREAM library, private (usable as a model by them right away): CPC counting efficiency, impactor or inlet penetration, or sampling-line penetration, against diameter.",
+    description: "Add a measured curve to the user's STREAM library (private unless publish is true; usable as a model by them right away): CPC counting efficiency, impactor or inlet penetration, or sampling-line penetration, against diameter.",
     inputSchema: { type: "object", required: ["name", "component", "diameter_nm", "values"], properties: {
       name: { type: "string" }, component: { type: "string", enum: ["cpc_eff", "impactor", "line_diff"] },
       diameter_nm: { type: "array", items: { type: "number" } }, values: { type: "array", items: { type: "number" }, description: "efficiency or penetration, 0–1" },
@@ -315,22 +317,36 @@ async function simulate(ctx: Ctx, a: Any) {
   const [iA, iB, apsR, ...opsR] = pieces;
   const d = fwd.d as number[], truth = (fwd.nTrue as number[]).map((v) => v * LN10);
   const truthIn = (lo: number, hi: number) => { const k = d.map((_, i) => i).filter((i) => d[i] >= lo && d[i] <= hi); return { x: k.map((i) => d[i]), y: k.map((i) => truth[i]) }; };
-  const report = (name: string, kind: string, A: Any, B: Any, range: [number, number], diam: string) => {
-    const T = truthIn(range[0], range[1]), sT = stats(T.x, T.y), sA = stats(A.x, A.y), sB = stats(B.x, B.y);
+  const truthAt = (x: number) => { let j = d.findIndex((v) => v >= x); if (j < 0) return 0; if (j === 0) return truth[0]; const f = Math.log(x / d[j - 1]) / Math.log(d[j] / d[j - 1]); return truth[j - 1] + (truth[j] - truth[j - 1]) * f; };
+  const truthN = (a: number, b: number) => { let q = 0; const n = 400; for (let k = 0; k < n; k++) q += truthAt(a * Math.pow(b / a, (k + 0.5) / n)) * Math.log10(b / a) / n; return q; };
+  const report = (name: string, kind: string, A: Any, B: Any, range: [number, number], diam: string, cmp: [number, number] = range) => {
+    // totals over one diameter range for all three, chosen as on the website (cmp): near the ends of an
+    // instrument's range the channels move with the assumed properties, and a total there compares different sizes
+    const within = (D: Any) => { const k = D.x.map((_: number, i: number) => i).filter((i: number) => D.x[i] >= cmp[0] && D.x[i] <= cmp[1]); return { x: k.map((i: number) => D.x[i]), y: k.map((i: number) => D.y[i]) }; };
+    const total = (D: Any) => { const w = within(D), t: Any = stats(w.x, w.y);
+      if (D.bins) {      // optical channels: number from whole channels, scaled to the full range by the truth, as on the website
+        const b = D.bins, k = b.d.map((_: number, i: number) => i).filter((i: number) => b.lo[i] >= cmp[0] && b.hi[i] <= cmp[1]);
+        if (!k.length) return { N_cm3: null, median_diameter_nm: null, volume_um3_cm3: null };
+        const n = k.reduce((q: number, i: number) => q + b.y[i] * Math.log(b.hi[i] / b.lo[i]), 0);
+        const f = truthN(cmp[0], cmp[1]) / truthN(Math.min(...k.map((i: number) => b.lo[i])), Math.max(...k.map((i: number) => b.hi[i])));
+        t.N_cm3 = r4(n * f);
+      }
+      return t; };
+    const T = truthIn(range[0], range[1]), sT = total(T), sA = total(A), sB = total(B);
     return { instrument: name, kind, reports_diameter_as: diam, range_nm: [r4(range[0] * 1e9), r4(range[1] * 1e9)],
-      totals: { truth: sT, inversion_A: sA, inversion_B: sB, number_difference: { A: pct(sA.N_cm3, sT.N_cm3), B: pct(sB.N_cm3, sT.N_cm3) } },
+      totals: { range_nm: [r4(cmp[0] * 1e9), r4(cmp[1] * 1e9)], truth: sT, inversion_A: sA, inversion_B: sB, number_difference: { A: pct(sA.N_cm3, sT.N_cm3), B: pct(sB.N_cm3, sT.N_cm3) } },
       distributions_dNdlogDp: { truth_dry: downsample(T.x, T.y, npt), inversion_A: downsample(A.x, A.y, npt), inversion_B: downsample(B.x, B.y, npt) } };
   };
   const dr = iB.info.dRange as [number, number];
   const out: Any[] = [report("SMPS", "mobility (DMA–CPC)", { x: iA.inv.dj, y: iA.inv.x.map((v: number) => v * LN10) }, { x: iB.inv.dj, y: iB.inv.x.map((v: number) => v * LN10) }, dr, "mobility diameter")];
-  if (apsR?.aps) { const A = apsR.aps.A, B = apsR.aps.B; out.push(report("APS", "aerodynamic", { x: A.d, y: A.y.map((v: number) => v * LN10) }, { x: B.d, y: B.y.map((v: number) => v * LN10) }, [0.5e-6, 20e-6], "aerodynamic diameter, converted with each model set")); }
-  opsR.forEach((o: Any) => { const r = o?.ops?.[0]; if (!r) return; const nz = (v: Any) => { const k = v.y.map((y: number, i: number) => (y > 0 ? i : -1)).filter((i: number) => i >= 0); return { x: k.map((i: number) => v.d[i]), y: k.map((i: number) => v.y[i] * LN10) }; };
-    out.push(report(r.name, "optical spectrometer", nz(r.A), nz(r.B), r.range, "optical diameter, converted to geometric with each model set's refractive index handling")); });
+  if (apsR?.aps) { const A = apsR.aps.A, B = apsR.aps.B; out.push(report("APS", "aerodynamic", { x: A.d, y: A.y.map((v: number) => v * LN10) }, { x: B.d, y: B.y.map((v: number) => v * LN10) }, [0.5e-6, 20e-6], "aerodynamic diameter, converted with each model set", [1e-6, 10e-6])); }
+  opsR.forEach((o: Any) => { const r = o?.ops?.[0]; if (!r) return; const nz = (v: Any) => { const k = v.y.map((y: number, i: number) => (y > 0 ? i : -1)).filter((i: number) => i >= 0); return { x: k.map((i: number) => v.d[i]), y: k.map((i: number) => v.y[i] * LN10), bins: v }; };
+    out.push(report(r.name, "optical spectrometer", nz(r.A), nz(r.B), r.range, "optical diameter, converted to geometric with each model set's refractive index handling", [r.range[0] * 1.5, Math.min(r.range[1] / 1.5, 20e-6)])); });
   return {
     setup: s.name, aerosol: aerosolOf(job), noise: job.noise, seed: job.seed,
     residence_time_s: r4(fwd.info.tres), growth_factor_at_instrument_100nm: r4(fwd.info.gfInst),
     instruments: out,
-    notes: ["dN/dlogDp in cm⁻³, diameters in nm. 'truth_dry' is the input aerosol, dry, over each instrument's range.",
+    notes: ["dN/dlogDp in cm⁻³, diameters in nm. 'truth_dry' is the input aerosol, dry, over each instrument's range. Totals cover totals.range_nm, inside the range every inversion reports.",
       "Inversion A uses simpler (legacy) models, B the same models as truth; B's remaining error is noise, resolution and the inversion itself."],
   };
 }
@@ -644,10 +660,6 @@ Deno.serve(async (req) => {
   const ctx = await authenticate(req);
   if (!ctx) return unauthorized();
 
-  if (req.headers.get("x-stream-compute")) {
-    try { const body = await req.json(); return json(computeLocal(body.op, body)); }
-    catch (e) { return json({ error: String((e as Error)?.message || e) }, 500); }
-  }
   let body: Any;
   try { body = await req.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
   if (Array.isArray(body)) {
