@@ -182,6 +182,12 @@ table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
 .nettable select { font-size: 0.74rem; max-width: 12rem; margin: 1px 0; display: block; }
 .nettable small { color: var(--ink-3); display: block; }
 .nettable .mdl { font-size: 0.76rem; }
+.dg-io { margin: 6px 0 8px; border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; min-width: 0; }
+.dg-io > summary { cursor: pointer; font-weight: 600; font-size: 0.82rem; } .dg-io > summary .delta { font-weight: 400; }
+.dg-io .chart { height: 190px; min-height: 190px; max-width: none; } .dg-io .legend { font-size: 0.7rem; gap: 2px 8px; }
+.dg-io .iogrp { margin-top: 6px; } .dg-io h4 { margin: 4px 0 2px; font-size: 0.76rem; color: var(--ink-2); }
+.dg-io .iofld { display: grid; grid-template-columns: minmax(5rem, 40%) minmax(0, 1fr); gap: 4px; align-items: center; font-size: 0.74rem; margin: 2px 0; }
+.dg-io .iofld select { width: 100%; min-width: 0; font-size: 0.74rem; }
 .dg-mix { margin: 8px 0; min-width: 0; max-width: 100%; } .dg-mix > * { min-width: 0; }
 .mixcard { min-width: 0; } .mixhead select { width: 0; } .mixtbl { table-layout: fixed; } .mixtbl th:first-child { width: 3.2rem; } .dg-mix summary { cursor: pointer; font-weight: 600; font-size: 0.82rem; }
 .mixcard { border: 1px solid var(--rule); border-radius: 6px; padding: 6px; margin: 6px 0; }
@@ -5259,7 +5265,16 @@ window.STREAM_SITE = {
       b.textContent = "Look inside this block"; b.title = "The aerosol at this point, the transfer function, and measured data you attach here. Double-click a block to open this too.";
       b.addEventListener("click", openBlock); box.prepend(b);
     }
+    if (st.sel && box) {
+      // in and out of the selected block or tube: forward with its model, and back-calculated from the instruments
+      const io = document.createElement("details"); io.className = "dg-io"; io.id = "dgi-io"; io.open = st.ioOpen !== false;
+      io.innerHTML = `<summary>In and out <span class="delta">forward and back-calculated</span></summary><div id="dgi-iobody"><p class="delta">Working it out…</p></div>`;
+      io.addEventListener("toggle", () => { st.ioOpen = io.open; if (io.open) renderIO(); });
+      const head = box.querySelector(".sec-head"); if (head) head.after(io); else box.prepend(io);
+      ioTimer && clearTimeout(ioTimer); ioTimer = setTimeout(renderIO, 20);
+    }
   }
+  let ioTimer = null;
   function inspectFields() {
     const box = $("dg-inspector"), g = st.graph;
     if (!st.sel) { box.innerHTML = `<p class="delta">Click a block or a tube to edit it. Double-click a block to look inside it.</p><p class="delta">Add blocks with <b>Add</b>; connect them by dragging from a block's dot on its right edge, or with <b>Draw tubing</b>. <b>Setup ▾</b> has templates, your saved setups and saving.</p>`; return; }
@@ -6404,17 +6419,19 @@ Rules:
   const fwdKind = (item, isEdge) => (isEdge ? "tube" : item.type);
   function dmaVolts(n) { const dp = n.params, v1 = +dp.v_start || 10, v2 = +dp.v_end || 9500, f = ($("dg-pv") ? +$("dg-pv").value : 500) / 1000; return v1 * Math.pow(v2 / v1, f); }
   // the model set a block uses: Truth (or `all`, for every block alike), with the block's own choices on top
-  function fwdCfg(item, isEdge, path, all) {
+  // mode "back": the transfer function used going back (item.back), falling back to the forward choice
+  const pickModel = (item, k, mode) => (mode === "back" && item.back && item.back[k]) || (item.fwd && item.fwd[k]) || null;
+  function fwdCfg(item, isEdge, path, all, mode) {
     const cfg = Object.assign({}, all || UI.state.cfg.truth);
     if (all) return cfg;
-    (FWD_KEYS[fwdKind(item, isEdge)] || []).forEach((k) => { if (item.fwd && item.fwd[k]) cfg[k] = item.fwd[k]; });
-    if (!isEdge && item.type === "dma") { const neu = path && path.nodes.find((x) => x.type === "neutralizer"); if (neu && neu.fwd) ["charging", "charges"].forEach((k) => { if (neu.fwd[k]) cfg[k] = neu.fwd[k]; }); }
+    (FWD_KEYS[fwdKind(item, isEdge)] || []).forEach((k) => { const v = pickModel(item, k, mode); if (v) cfg[k] = v; });
+    if (!isEdge && item.type === "dma") { const neu = path && path.nodes.find((x) => x.type === "neutralizer"); if (neu) ["charging", "charges"].forEach((k) => { const v = pickModel(neu, k, mode); if (v) cfg[k] = v; }); }
     return cfg;
   }
   // transfer function of one block or tube on the dry grid, and a short note on how it was found
-  function fwdT(item, isEdge, path, edgeQ, job, all, props) {
+  function fwdT(item, isEdge, path, edgeQ, job, all, props, mode) {
     const xs = gridNm(), ones = xs.map(() => 1);
-    const cfg = fwdCfg(item, isEdge, path, all);
+    const cfg = fwdCfg(item, isEdge, path, all, mode);
     const params = Object.assign({}, job.params, props || {}, { rh_src: (+path.nodes[0].params.rh_pct || 0) / 100, segments: null });
     let V = null;
     if (!isEdge && item.type === "dma") {
@@ -6438,7 +6455,7 @@ Rules:
     return { y, note };
   }
   // all transfer functions of the setup for one choice of models. all = a model set used for every block (inversion A or B)
-  function fwdTransfers(all, props) {
+  function fwdTransfers(all, props, mode) {
     const g = st.graph; if (!g) return null;
     let job; try { job = UI.readJob(); } catch (err) { return { err: err.message }; }
     const pl = plan(g);
@@ -6457,17 +6474,17 @@ Rules:
     order.forEach((n) => {
       const path = n.type === "source" ? { nodes: [n], edges: [] } : findPath(g, (x) => x.id === n.id);
       if (!path) return; paths.set(n.id, path);
-      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all, props));
-      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all, props)); });
+      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all, props, mode));
+      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all, props, mode)); });
     });
     return { g, job, order, ins, outs, nodeT, tubeT, paths, edgeQ, byId, cyclic: order.length < reach.size };
   }
   // A mixture: each type through the setup with its own properties, then summed. The returned transfers are the
   // mixture's effective ones (total out ÷ total in), so back-calculation divides by what the whole aerosol sees.
   const typeProps = (t) => { const o = {}; ["rho", "n_re", "n_im", "chi", "kappa"].forEach((k) => { if (t[k] != null) o[k] = t[k]; }); return o; };
-  function mixForward(all, mix) {
+  function mixForward(all, mix, mode) {
     const xs = gridNm(), dm = xs.map((v) => v * 1e-9);
-    const parts = mix.map((t) => { const tr = fwdTransfers(all, typeProps(t)); return { t, tr, fwd: fwdPropagate(tr, UI.engine().lognormal(dm, t.modes)) }; });
+    const parts = mix.map((t) => { const tr = fwdTransfers(all, typeProps(t), mode); return { t, tr, fwd: fwdPropagate(tr, UI.engine().lognormal(dm, t.modes)) }; });
     const tr0 = parts[0].tr; if (!tr0 || tr0.err) return { tr: tr0 };
     const sum = (get) => { const arrs = parts.map(get).filter(Boolean); return arrs.length ? arrs[0].map((_, i) => arrs.reduce((a, x) => a + x[i], 0)) : null; };
     const nodes = new Map(), tubes = new Map(), nodeT = new Map(), tubeT = new Map();
@@ -6552,7 +6569,8 @@ Rules:
     const g = tr.g, starts = instrumentStarts(g), list = [], lr = UI.getLastRun && UI.getLastRun();
     const opsNode = (name, i) => starts.ops.find((n) => n.label === name) || starts.ops[i];
     // the run's inversions estimate the source aerosol; carried forward with the same models they give what the instrument saw
-    if (lr && lr.r) {
+    // a run made with another diagram belongs to another setup: leave it out until the next run
+    if (lr && lr.r && !runStale()) {
       const r = lr.r, invs = [];
       if (r.invA && starts.smps && !(UI.state.diagram && !UI.state.diagram.smps)) invs.push(["SMPS", starts.smps, r.invA.dj, r.invA.x, r.invB.dj, r.invB.x]);
       if (r.aps && starts.aps) invs.push(["APS", starts.aps, r.aps.A.d, r.aps.A.y, r.aps.B.d, r.aps.B.y]);
@@ -6578,12 +6596,16 @@ Rules:
     });
     return list;
   }
+  // what a run depends on in the diagram (not positions, nor the forward/backward model choices)
+  const runSig = () => st.graph ? JSON.stringify([st.graph.nodes.map((n) => [n.id, n.type, n.params]), st.graph.edges.map((e) => [e.from, e.to, e.length_m, e.id_mm, e.bends, e.flow_lpm, e.material])]) : "";
+  let lastRunSig = null;
+  const runStale = () => st.dirty || lastRunSig !== runSig();
   // everything the two tabs and the block dialog show, recomputed when the setup, the models or a run change
   let fwdCache = null;
   function network(force) {
     if (!st.graph) return null;
     const lr = UI.getLastRun && UI.getLastRun();
-    const sig = JSON.stringify([st.graph, UI.state.mix, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
+    const sig = JSON.stringify([runStale(), { nodes: st.graph.nodes.map((n) => Object.assign({}, n, { x: 0, y: 0 })), edges: st.graph.edges }, UI.state.mix, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
     if (!force && fwdCache && fwdCache.sig === sig) return fwdCache;
     let job0 = null; try { job0 = UI.readJob(); } catch (e) { job0 = null; }
     let tr, src, fwd;
@@ -6593,7 +6615,11 @@ Rules:
     if (!tr || tr.err) { fwdCache = { sig, err: tr ? tr.err : "No setup yet." }; return fwdCache; }
     let sources = [];
     try { sources = backSources(tr); } catch (err) { sources = []; }
-    const back = sources.map((s) => Object.assign({}, s, { est: backWalk(tr, s.start.id, s.v) })).filter((s) => s.est);
+    // going back, blocks use their backward choice where one is set (otherwise the forward one)
+    const anyBack = st.graph.nodes.concat(st.graph.edges).some((x) => x.back && Object.keys(x.back).length);
+    let trB = tr;
+    if (anyBack) { const b = job0 && job0.mix ? mixForward(null, job0.mix, "back").tr : fwdTransfers(null, null, "back"); if (b && !b.err) trB = b; }
+    const back = sources.map((s) => Object.assign({}, s, { est: backWalk(trB, s.start.id, s.v) })).filter((s) => s.est);
     // combined best estimate: geometric mean of the estimates, each weighted by how much of the aerosol reaches its instrument
     const comb = new Map();
     tr.order.forEach((n) => {
@@ -6619,11 +6645,13 @@ Rules:
     return comp.opts.filter((o) => !o[3]).map((o) => [o[0], o[1]]).concat(comp.custom && UI.userOpts ? UI.userOpts(comp.custom).map((o) => [o[0], "Contributed: " + o[1]]) : []);
   };
   const compLabel = (key) => { const c = (UI.components || []).find((x) => x.key === key); return c ? c.label : key; };
-  function modelMenus(item, isEdge, kind) {
-    const keys = FWD_KEYS[kind] || [], truth = UI.state.cfg.truth, ref = isEdge ? `e:${item.id}` : `n:${item.id}`;
-    let h = keys.map((k) => { const cur = (item.fwd && item.fwd[k]) || truth[k];
-      return `<select data-fwd="${ref}" data-k="${k}" aria-label="${esc(compLabel(k))}" title="${esc(compLabel(k))}">${optList(k).map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}${v === truth[k] ? " (Truth)" : ""}</option>`).join("")}</select>`; }).join("");
-    if (item.userTF) h += `<label class="chk"><input type="checkbox" data-fwdtf="${ref}" ${item.userTF.use ? "checked" : ""}> Uploaded: ${esc(item.userTF.name)}</label>`;
+  function modelMenus(item, isEdge, kind, mode, labels) {
+    const keys = FWD_KEYS[kind] || [], truth = UI.state.cfg.truth, ref = isEdge ? `e:${item.id}` : `n:${item.id}`, back = mode === "back";
+    let h = keys.map((k) => { const cur = back ? (item.back && item.back[k]) || "" : (item.fwd && item.fwd[k]) || truth[k];
+      const opts = (back ? [["", "Same as forward"]] : []).concat(optList(k));
+      const sel = `<select data-${back ? "back" : "fwd"}="${ref}" data-k="${k}" aria-label="${esc(compLabel(k))}${back ? ", going back" : ""}" title="${esc(compLabel(k))}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}${v && v === truth[k] ? " (Truth)" : ""}</option>`).join("")}</select>`;
+      return labels ? `<label class="iofld"><span>${esc(compLabel(k))}</span>${sel}</label>` : sel; }).join("");
+    if (item.userTF && !back) h += `<label class="chk"><input type="checkbox" data-fwdtf="${ref}" ${item.userTF.use ? "checked" : ""}> Uploaded: ${esc(item.userTF.name)}</label>`;
     return h || `<small>no model choice</small>`;
   }
   // the model column of rows that aren't selected: "Truth" or what differs from it
@@ -6636,9 +6664,11 @@ Rules:
   }
   // user-contributed curves chosen per block must reach the engine like those chosen on the Models page
   function itemByRef(ref) { const [t, id] = ref.split(":"); return t === "e" ? st.graph.edges.find((e) => e.id === id) : st.graph.nodes.find((n) => n.id === id); }
-  function netChanged() { fwdCache = null; saveLast(); const k = document.querySelector('#rtabs [aria-selected="true"]'); if (k && (k.dataset.rtab === "fwd" || k.dataset.rtab === "back")) renderNet(k.dataset.rtab); }
+  function netChanged() { fwdCache = null; saveLast(); renderIO(); const k = document.querySelector('#rtabs [aria-selected="true"]'); if (k && (k.dataset.rtab === "fwd" || k.dataset.rtab === "back")) renderNet(k.dataset.rtab); }
   document.addEventListener("change", (ev) => {
     const s = ev.target;
+    if (s.dataset && s.dataset.back) { const it = itemByRef(s.dataset.back); if (!it) return; it.back = Object.assign({}, it.back || {}); if (!s.value) delete it.back[s.dataset.k]; else it.back[s.dataset.k] = s.value; if (!Object.keys(it.back).length) delete it.back; netChanged(); return; }
+    if (s.dataset && s.dataset.backfrom != null) { st.backFrom = s.value; renderIO(); return; }
     if (s.dataset && s.dataset.fwd) { const it = itemByRef(s.dataset.fwd); if (!it) return; it.fwd = Object.assign({}, it.fwd || {}); if (s.value === UI.state.cfg.truth[s.dataset.k]) delete it.fwd[s.dataset.k]; else it.fwd[s.dataset.k] = s.value; if (!Object.keys(it.fwd).length) delete it.fwd; netChanged(); }
     else if (s.dataset && s.dataset.fwdtf) { const it = itemByRef(s.dataset.fwdtf); if (it && it.userTF) { it.userTF.use = s.checked; netChanged(); scheduleProbe(); } }
   });
@@ -6690,7 +6720,7 @@ Rules:
   function backNodes(N) { return N.tr.order.filter((n) => N.back.some((b) => b.est.has(n.id))); }
   function renderBack(N) {
     const side = $("backSide").value, job = N.tr.job, nodes = backNodes(N);
-    if (!N.back.length) { $("backTable").innerHTML = ""; $("backStatus").textContent = "Run the simulation, or add measured data under Fit to data, to back-calculate."; $("backChart").innerHTML = ""; $("backLg").innerHTML = ""; $("backSel").textContent = ""; return; }
+    if (!N.back.length) { $("backTable").innerHTML = ""; $("backStatus").textContent = runStale() ? "The diagram changed since the last run. Run the simulation to back-calculate." : "Run the simulation, or add measured data under Fit to data, to back-calculate."; $("backChart").innerHTML = ""; $("backLg").innerHTML = ""; $("backSel").textContent = ""; return; }
     $("backStatus").textContent = `${N.back.length} starting point${N.back.length === 1 ? "" : "s"}`;
     if (!netSel.back || !nodes.some((n) => n.id === netSel.back)) netSel.back = (nodes.find((n) => n.type === "source") || nodes[0]).id;
     const cell = (v, ref) => { if (!v) return `<td class="num">—</td>`; const ok = v.map((x) => isFinite(x)), t = fwdTotals(v, job, ok), f = ref ? fwdTotals(ref, job, ok) : null; return `<td class="num">${t ? fmtC(t.N) : "—"}${t && f && f.N > 0 ? `<small>×${(t.N / f.N).toFixed(2)} of forward</small>` : ""}</td>`; };
@@ -6758,10 +6788,51 @@ Rules:
     $("dg-net-note").textContent = [a && b ? `Number ${fmtC(a.N)} → ${fmtC(b.N)} cm⁻³ (${pctS(b.N / a.N)} passes).` : "", model ? `Forward model: ${model}.` : "", T && T.note ? T.note + "." : "", N.back.length ? "" : "Run the simulation to add back-calculated estimates."].filter(Boolean).join(" ");
     netChart($("dg-netc"), $("dg-netlg"), ser, false);
   }
+  // ---- side panel: in and out of the selected block or tube
+  function ioCurves(N, item, isEdge) {
+    if (!isEdge) {
+      const f = N.fwd.nodes.get(item.id); if (!f) return null;
+      return { fin: f.inlet, fout: f.outlet, types: f.types, T: N.tr.nodeT.get(item.id),
+        est: (b, side) => { const e = b.est.get(item.id); return e && e[side]; }, comb: (side) => N.comb.get(item.id) && N.comb.get(item.id)[side] };
+    }
+    const up = N.fwd.nodes.get(item.from), out = N.fwd.tubes.get(item.id); if (!up || !out) return null;
+    // a tube's inlet is the outlet of the block before it; its outlet the inlet of the block after it
+    const at = (side) => (side === "inlet" ? [item.from, "outlet"] : [item.to, "inlet"]);
+    return { fin: up.outlet, fout: out, T: N.tr.tubeT.get(item.id),
+      est: (b, side) => { const [id, k] = at(side), e = b.est.get(id); return e && e[k]; }, comb: (side) => { const [id, k] = at(side), c = N.comb.get(id); return c && c[k]; } };
+  }
+  function renderIO() {
+    const body = $("dgi-iobody"), io = $("dgi-io"); if (!body || !st.sel || (io && !io.open)) return;
+    const isEdge = st.sel.kind === "edge", item = isEdge ? st.graph.edges.find((e) => e.id === st.sel.id) : st.graph.nodes.find((n) => n.id === st.sel.id);
+    if (!item) return;
+    let N; try { N = network(); } catch (err) { N = { err: err.message }; }
+    if (!N || N.err) { body.innerHTML = `<p class="delta">${esc(N ? N.err : "")}</p>`; return; }
+    const c = ioCurves(N, item, isEdge);
+    if (!c) { body.innerHTML = `<p class="delta">Nothing reaches this ${isEdge ? "tube" : "block"}: it isn't connected downstream of an aerosol source.</p>`; return; }
+    const kind = fwdKind(item, isEdge), src = !isEdge && item.type === "source", det = !isEdge && DETECTORS.includes(item.type);
+    const srcs = N.back, from = srcs.some((b) => b.key === st.backFrom) ? st.backFrom : "combined", pick = srcs.find((b) => b.key === from) || null;
+    const bIn = src ? null : pick ? c.est(pick, "inlet") : c.comb("inlet"), bOut = det ? null : pick ? c.est(pick, "outlet") : c.comb("outlet");
+    const a = fwdTotals(c.fin, N.tr.job), b = fwdTotals(c.fout, N.tr.job);
+    const line = [a && b ? `Number ${fmtC(a.N)} → ${fmtC(b.N)} cm⁻³ (${pctS(b.N / a.N)} passes)` : b ? `Number ${fmtC(b.N)} cm⁻³` : "", c.T && c.T.note].filter(Boolean).join(". ");
+    const fromOpts = [["combined", "Combined estimate"]].concat(srcs.map((x) => [x.key, x.label]));
+    const hasModels = (FWD_KEYS[kind] || []).length || item.userTF;
+    body.innerHTML = `<div class="legend" id="dgi-iolg"></div><div class="chart" id="dgi-ioc"></div>${line ? `<p class="delta">${esc(line)}.</p>` : ""}
+      ${src ? "" : `<div class="iogrp"><h4>Forward model</h4>${hasModels ? modelMenus(item, isEdge, kind, "fwd", true) : `<p class="delta">No model choice for this ${isEdge ? "tube" : "block"}.</p>`}</div>`}
+      <div class="iogrp"><h4>Back-calculation</h4>${srcs.length ? `<label class="iofld"><span>Start from</span><select data-backfrom="1" aria-label="Back-calculate from">${fromOpts.map(([v, l]) => `<option value="${esc(v)}" ${v === from ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+        ${src || !(FWD_KEYS[kind] || []).length ? "" : `<p class="delta">Transfer function used going back:</p>${modelMenus(item, isEdge, kind, "back", true)}`}`
+        : `<p class="delta">${runStale() ? "The diagram changed since the last run. Run the simulation to back-calculate here." : "Run the simulation, or add measured data under Fit to data, to back-calculate here."}</p>`}</div>`;
+    const ser = [];
+    if (c.fin && !src) ser.push({ name: "In, forward", y: c.fin.map((v) => v * LNT), color: "var(--s-truth)", dash: true });
+    if (c.fout) ser.push({ name: src ? "Source, forward" : det ? "Counted, forward" : "Out, forward", y: c.fout.map((v) => v * LNT), color: "var(--s-b)", area: true, width: 2 });
+    (c.types || []).forEach((t, i) => { if (t.outlet) ser.push({ name: `${t.name}, out`, y: t.outlet.map((v) => v * LNT), color: MIX_COLORS[i % MIX_COLORS.length], dash: true, width: 1 }); });
+    if (bIn) ser.push({ name: "In, back-calculated", y: bIn.map((v) => v * LNT), color: "var(--s-a)", dash: true, width: 1.7 });
+    if (bOut) ser.push({ name: src ? "Source, back-calculated" : "Out, back-calculated", y: bOut.map((v) => v * LNT), color: "var(--ink)", width: 1.8 });
+    netChart($("dgi-ioc"), $("dgi-iolg"), ser, false);
+  }
   $("dg-net-open").addEventListener("click", () => { const it = st.sel && st.sel.id; netSel.fwd = it; netSel.back = it; $("blockDlg").close(); if (UI.setRtab) UI.setRtab("fwd"); });
   const _openBlock = openBlock;
   openBlock = function () { _openBlock(); setTimeout(() => { try { renderNetDlg(); } catch (e) { console.error(e); } }, 30); };
-  if (UI.onRun) UI.onRun.push(() => { fwdCache = null; const k = document.querySelector('#rtabs [aria-selected="true"]'); if (k && (k.dataset.rtab === "fwd" || k.dataset.rtab === "back")) renderNet(k.dataset.rtab); if ($("blockDlg").open) renderNetDlg(); });
+  if (UI.onRun) UI.onRun.push(() => { lastRunSig = runSig(); fwdCache = null; renderIO(); const k = document.querySelector('#rtabs [aria-selected="true"]'); if (k && (k.dataset.rtab === "fwd" || k.dataset.rtab === "back")) renderNet(k.dataset.rtab); if ($("blockDlg").open) renderNetDlg(); });
 
   window.StreamDiagram = {
     renderNet, network: () => network(true),
