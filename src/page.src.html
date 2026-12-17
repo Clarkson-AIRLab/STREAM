@@ -181,7 +181,14 @@ table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
 .nettable tr.tube td:first-child { padding-left: 1.2rem; color: var(--ink-3); }
 .nettable select { font-size: 0.74rem; max-width: 12rem; margin: 1px 0; display: block; }
 .nettable small { color: var(--ink-3); display: block; }
-.nettable .mdl { font-size: 0.76rem; } .nettable .mdl.chg { color: var(--accent); font-weight: 600; }
+.nettable .mdl { font-size: 0.76rem; }
+.dg-mix { margin: 8px 0; min-width: 0; max-width: 100%; } .dg-mix > * { min-width: 0; }
+.mixcard { min-width: 0; } .mixhead select { width: 0; } .mixtbl { table-layout: fixed; } .mixtbl th:first-child { width: 3.2rem; } .dg-mix summary { cursor: pointer; font-weight: 600; font-size: 0.82rem; }
+.mixcard { border: 1px solid var(--rule); border-radius: 6px; padding: 6px; margin: 6px 0; }
+.mixhead { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; } .mixhead input[type=text] { flex: 1 1 6rem; min-width: 0; } .mixhead select { flex: 1 1 8rem; min-width: 0; max-width: 100%; }
+.mixtbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 0.74rem; } .mixtbl th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 1px 3px; } .mixtbl td { padding: 1px 2px; }
+.mixtbl input, .mixprops input { width: 100%; min-width: 0; font-size: 0.76rem; padding: 2px 4px; }
+.mixprops { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 3px 6px; margin-top: 4px; font-size: 0.72rem; color: var(--ink-2); } .mixprops label { display: flex; flex-direction: column; gap: 1px; } .nettable .mdl.chg { color: var(--accent); font-weight: 600; }
 .fittable { margin-bottom: 14px; }
 /* compact (single-screen) view: details hidden until asked for */
 body.compact [data-detail] { display: none !important; }
@@ -1295,7 +1302,10 @@ window.STREAM_SITE = {
         if (k) custom[v] = k.kind === "charging" ? { k1: k.k1, k2: k.k2 } : { x: k.x, y: k.y };
       }
     }));
-    return { params: p, modes, aps, ops, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
+    // an external mixture from the source block: the total is the sum of every type's modes
+    const mix = state.mix && state.mix.length ? state.mix : null;
+    const modesAll = mix ? mix.flatMap((t) => t.modes) : modes;
+    return { params: p, modes: modesAll, mix, aps, ops, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
   }
 
   let timer = null, lastRun = null;
@@ -1574,15 +1584,18 @@ window.STREAM_SITE = {
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
     // what A and B assume, in words: "same models as Truth" or how many models differ
     const how = (c) => { const k = Object.keys(state.cfg.truth).filter((m) => state.cfg[c][m] !== state.cfg.truth[m]).length; return k ? `${k} simpler model${k === 1 ? "" : "s"}` : "same models as Truth"; };
-    const hA = how("A"), hB = how("B");
+    const hA = how("A") + (r.mix ? ", one effective type" : ""), hB = how("B") + (r.mix ? ", knows the mixture" : "");
     const lg0 = [{ keys: ["Truth"], name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { keys: ["SMPS A"], inv: "A", inst: "smps", name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: ["SMPS B"], inv: "B", inst: "smps", name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
     const lg = smpsOff ? lg0.slice(0, 1) : lg0;
+    // an external mixture: each particle type's own truth curve
+    const MIXC = ["#8a5cc2", "#2f9e8f", "#c28a2f", "#c2416b", "#5c7ac2"];
+    (r.mix || []).forEach((t, i) => lg.splice(1 + i, 0, { keys: [`type:${t.name}`], name: `${t.name} (truth)`, color: MIXC[i % MIXC.length], cls: "dash" }));
     if (ref) lg.push({ keys: ["Reference"], name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
     // one entry per optical instrument and inversion, so each curve can be switched off on its own
     opsR.forEach((o) => lg.push({ keys: [`${o.name} A`], inv: "A", inst: "ops", insts: o.name, name: `${o.name}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: [`${o.name} B`], inv: "B", inst: "ops", insts: o.name, name: `${o.name}: inversion B (${hB})`, color: "var(--s-b)" }));
     if (aps) lg.push({ keys: ["APS A"], inv: "A", inst: "aps", name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: ["APS B"], inv: "B", inst: "aps", name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
     // what A and B assume is said once, on the first A and the first B entry, to keep the legend short
-    const said = {}; lg.forEach((i) => { if (!i.inv) return; if (said[i.inv]) i.name = i.name.replace(/ \((?:\d+ simpler models?|same models as Truth)\)$/, ""); said[i.inv] = true; });
+    const said = {}; lg.forEach((i) => { if (!i.inv) return; if (said[i.inv]) i.name = i.name.replace(/ \([^()]*\)$/, ""); said[i.inv] = true; });
     legend($("lg1"), lg, "c1");
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
     const series = [
@@ -1591,6 +1604,7 @@ window.STREAM_SITE = {
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
     if (smpsOff) series.splice(1, 2);
+    (r.mix || []).forEach((t, i) => { const y = t.n.map((v) => v * LN10); series.push({ name: `type:${t.name}`, x: dnm, y, color: MIXC[i % MIXC.length], dash: true, width: 1.1, at: (v) => interpLog(dnm, y, v) }); });
     opsR.forEach((o) => series.push(
       { name: `${o.name} A`, x: o.A.x, y: o.A.y, color: "var(--s-a)", dash: true, width: 1, markers: o.A.x.length <= 70, at: (v) => interpLog(o.A.x, o.A.y, v) },
       { name: `${o.name} B`, x: o.B.x, y: o.B.y, color: "var(--s-b)", width: 1, markers: o.B.x.length <= 70, at: (v) => interpLog(o.B.x, o.B.y, v) }));
@@ -1953,6 +1967,7 @@ window.STREAM_SITE = {
         ${dat ? `<span class="delta">${dat.lo.length} bins, ${Math.round(dat.lo[0] * 1e9)}–${Math.round(dat.hi[dat.hi.length - 1] * 1e9)} nm${dat.simulated ? ", simulated" : ""}</span><button type="button" class="small" data-rm="${esc(ins.key)}">Remove</button>` : `<span class="delta">no data</span>`}
         ${comm ? `<label class="chk"><input type="checkbox" data-comm="${esc(ins.key)}" ${fit.data[ins.key] && fit.data[ins.key].comm ? "checked" : ""}> community-corrected response (${comm.datasets} datasets)</label>` : ""}</div>`;
     }).join("") + `<p class="delta">Your instrument isn't listed? Add it to the setup diagram (Add → Instrument), set its type, and run the simulation.</p>` : `<p class="delta">Run the simulation first; the instruments come from the setup.</p>`;
+    if (state.mix && state.mix.length) $("fitRows").insertAdjacentHTML("afterbegin", `<p class="formmsg">The aerosol source is a mixture of ${state.mix.length} particle types. Fitting still assumes one type: it finds the single effective set of properties that best explains your data.</p>`);
     const have = I.filter((i) => fit.data[i.key]);
     $("fitProps").innerHTML = `<span class="delta">Fit:</span> <label class="chk"><input type="checkbox" checked disabled> Size distribution (1–3 modes)</label>` +
       PROPS.map(([k, lab, ok, why]) => { const can = ok(have); return `<label class="chk" title="${can ? "" : esc(why)}"><input type="checkbox" id="fp-${k}" ${can ? (fit["sel_" + k] !== false ? "checked" : "") : "disabled"}> ${lab}${can ? "" : ` <small>(${why})</small>`}</label>`; }).join(" ");

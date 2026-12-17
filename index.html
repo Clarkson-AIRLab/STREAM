@@ -181,7 +181,14 @@ table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
 .nettable tr.tube td:first-child { padding-left: 1.2rem; color: var(--ink-3); }
 .nettable select { font-size: 0.74rem; max-width: 12rem; margin: 1px 0; display: block; }
 .nettable small { color: var(--ink-3); display: block; }
-.nettable .mdl { font-size: 0.76rem; } .nettable .mdl.chg { color: var(--accent); font-weight: 600; }
+.nettable .mdl { font-size: 0.76rem; }
+.dg-mix { margin: 8px 0; min-width: 0; max-width: 100%; } .dg-mix > * { min-width: 0; }
+.mixcard { min-width: 0; } .mixhead select { width: 0; } .mixtbl { table-layout: fixed; } .mixtbl th:first-child { width: 3.2rem; } .dg-mix summary { cursor: pointer; font-weight: 600; font-size: 0.82rem; }
+.mixcard { border: 1px solid var(--rule); border-radius: 6px; padding: 6px; margin: 6px 0; }
+.mixhead { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; } .mixhead input[type=text] { flex: 1 1 6rem; min-width: 0; } .mixhead select { flex: 1 1 8rem; min-width: 0; max-width: 100%; }
+.mixtbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 0.74rem; } .mixtbl th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 1px 3px; } .mixtbl td { padding: 1px 2px; }
+.mixtbl input, .mixprops input { width: 100%; min-width: 0; font-size: 0.76rem; padding: 2px 4px; }
+.mixprops { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 3px 6px; margin-top: 4px; font-size: 0.72rem; color: var(--ink-2); } .mixprops label { display: flex; flex-direction: column; gap: 1px; } .nettable .mdl.chg { color: var(--accent); font-weight: 600; }
 .fittable { margin-bottom: 14px; }
 /* compact (single-screen) view: details hidden until asked for */
 body.compact [data-detail] { display: none !important; }
@@ -2257,32 +2264,24 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       }
       return H;
     };
-    S.invert = (counts, cfg, m = 64) => {
+    // Fover: a forward operator to use instead of this setup's own (an external mixture's, for inversion B)
+    S.invert = (counts, cfg, m = 64, Fover) => {
       const dj = S.inversionGrid(m, cfg);
-      const A = matmul(S.operator(cfg).F, S.hat(dj));
-      const n = A.length;
-      // Weighted, smoothed NNLS. Weights start from the counts and are then recomputed from the
-      // fitted counts (Pearson weighting), which avoids the low bias of weighting by noisy counts.
-      // Bins without data (NaN, e.g. a measured scan that does not cover them) get zero weight.
-      const has = Array.from(counts, (c) => Number.isFinite(c));
-      let wsrc = Array.from(counts, (c) => (Number.isFinite(c) ? c : 0)), x = null, lam = null;
-      for (let pass = 0; pass < 3; pass++) {
-        const w = wsrc.map((c, i) => (has[i] ? 1 / Math.sqrt(Math.max(c, 1)) : 0));
-        const Aw = A.map((row, i) => row.map((v) => v * w[i]));
-        const yw = Array.from(counts, (c, i) => (has[i] ? c * w[i] : 0));
-        if (lam == null) lam = 3e-2 * specNorm(Aw);
-        const AtA = Array.from({ length: m }, () => new Float64Array(m)), Atb = new Float64Array(m);
-        for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
-          const va = Aw[i][a]; if (va === 0) continue;
-          Atb[a] += va * yw[i];
-          for (let b = 0; b < m; b++) AtA[a][b] += va * Aw[i][b];
-        }
-        for (let r = 0; r < m - 2; r++) { const idx = [r, r + 1, r + 2], c = [1, -2, 1];
-          for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) AtA[idx[a]][idx[b]] += lam * lam * c[a] * c[b]; }
-        x = nnlsNormal(AtA, Atb);
-        wsrc = matvec(A, x);
-      }
-      return { dj: Array.from(dj), x: Array.from(x), fit: wsrc };
+      const A = matmul(Fover || S.operator(cfg).F, S.hat(dj));
+      const r = smoothNNLS(A, counts, m);
+      return { dj: Array.from(dj), x: r.x, fit: r.fit };
+    };
+    // Invert counts from any linear instrument (rows: channels × fine grid) onto m sizes spanning where it responds.
+    // Used for APS and optical counters when the inversion knows the aerosol is an external mixture.
+    S.invertRows = (counts, rows, m = 40) => {
+      const col = new Float64Array(nd); rows.forEach((r) => { for (let i = 0; i < nd; i++) col[i] += r[i]; });
+      const mx = Math.max(...col); let i0 = 0, i1 = nd - 1;
+      while (i0 < nd - 1 && col[i0] < 1e-3 * mx) i0++; while (i1 > 0 && col[i1] < 1e-3 * mx) i1--;
+      if (i1 <= i0 + 2) return { d: [], y: [] };
+      const dj = logspace(Math.log10(d[i0]), Math.log10(d[i1]), m);
+      const A = matmul(rows, S.hat(dj)), r = smoothNNLS(A, counts, m);
+      const D = Array.from(dj), e = D.map((v, i) => (i === 0 ? v / Math.sqrt(D[1] / v) : Math.sqrt(D[i - 1] * v))); e.push(D[m - 1] * Math.sqrt(D[m - 1] / D[m - 2]));
+      return { d: D, y: r.x, lo: e.slice(0, -1), hi: e.slice(1), edges: e, fit: r.fit, mixture: true };
     };
 
     // ---- measured scan data → counts per STREAM time bin ----
@@ -2497,8 +2496,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       const jac = (i) => { const a = Math.max(0, i - 1), b = Math.min(nd - 1, i + 1); const r = Math.log(x[b] / x[a]) / Math.log(d[b] / d[a]); return r > 0 ? r : 1; };
       const integ = (arr, lo, hi) => { let t = 0; for (let i = 0; i < nd; i++) if (x[i] >= lo && x[i] <= hi) t += arr[i] * dlnd[i]; return t; };
       const out = {
-        x: Array.from(x), d: Array.from(d), pen: Array.from(pen),
-        here: Array.from(here, (v, i) => v / jac(i)), single: Zs ? Array.from(single, (v, i) => v / jac(i)) : null,
+        x: Array.from(pr.dry ? d : x), d: Array.from(d), pen: Array.from(pen),
+        here: Array.from(here, (v, i) => (pr.dry ? v : v / jac(i))), single: Zs ? Array.from(single, (v, i) => (pr.dry ? v : v / jac(i))) : null,
         src: Array.from(n),
         Nsrc: integ(n, 0, 1), Nhere: integ(here, 0, 1), cut, cutGeo: cut ? S.geometricCut(cfg) : null,
         gf100: growthFactor(100e-9, cfg.growth === "kappa" ? p.kappa : 0, pr.rh, g.T),
@@ -2636,6 +2635,32 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k < n; k++) s -= L[k][i] * x[k]; x[i] = s / L[i][i]; }
     return x;
   }
+  // Weighted, smoothed NNLS: min |W(Ax − counts)|² + λ²|D²x|², x ≥ 0
+  function smoothNNLS(A, counts, m) {
+    const n = A.length;
+    // Weighted, smoothed NNLS. Weights start from the counts and are then recomputed from the
+    // fitted counts (Pearson weighting), which avoids the low bias of weighting by noisy counts.
+    // Bins without data (NaN, e.g. a measured scan that does not cover them) get zero weight.
+    const has = Array.from(counts, (c) => Number.isFinite(c));
+    let wsrc = Array.from(counts, (c) => (Number.isFinite(c) ? c : 0)), x = null, lam = null;
+    for (let pass = 0; pass < 3; pass++) {
+      const w = wsrc.map((c, i) => (has[i] ? 1 / Math.sqrt(Math.max(c, 1)) : 0));
+      const Aw = A.map((row, i) => row.map((v) => v * w[i]));
+      const yw = Array.from(counts, (c, i) => (has[i] ? c * w[i] : 0));
+      if (lam == null) lam = 3e-2 * specNorm(Aw);
+      const AtA = Array.from({ length: m }, () => new Float64Array(m)), Atb = new Float64Array(m);
+      for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
+        const va = Aw[i][a]; if (va === 0) continue;
+        Atb[a] += va * yw[i];
+        for (let b = 0; b < m; b++) AtA[a][b] += va * Aw[i][b];
+      }
+      for (let r = 0; r < m - 2; r++) { const idx = [r, r + 1, r + 2], c = [1, -2, 1];
+        for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) AtA[idx[a]][idx[b]] += lam * lam * c[a] * c[b]; }
+      x = nnlsNormal(AtA, Atb);
+      wsrc = matvec(A, x);
+    }
+    return { x: Array.from(x), fit: wsrc };
+  }
   // Lawson–Hanson active-set NNLS on the normal equations: min ½x'Qx − c'x, x ≥ 0
   function nnlsNormal(Q, c) {
     const n = c.length; let cmax = 0; for (const v of c) cmax = Math.max(cmax, Math.abs(v));
@@ -2676,64 +2701,96 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
   // Full experiment: simulate counts with the truth configuration, invert with two chosen configurations.
   // job.part (optional): "smps", "aps" or "ops:<k>" runs one instrument only, so a server with a per-request
   // CPU limit can spread one simulation over several requests. Without it everything runs, as in the page.
+  // External mixture: job.mix = [{ name, modes, rho, n_re, n_im, chi, kappa }]. Each particle type gets its own
+  // setup on the same size grid; instruments see the sum of what each type alone would give. job.params keeps
+  // the single "effective" properties that inversion A (like instrument software) assumes.
+  const MIX_KEYS = ["rho", "n_re", "n_im", "chi", "kappa"];
+  function mixTypes(job) {
+    if (!job.mix || !job.mix.length) return null;
+    return job.mix.map((t) => {
+      const pp = Object.assign({}, job.params);
+      MIX_KEYS.forEach((k) => { if (t[k] != null && t[k] !== "" && isFinite(+t[k])) pp[k] = +t[k]; });
+      const S = Setup(pp, job.custom);
+      return { name: t.name || "type", S, n: lognormal(S.d, t.modes || []) };
+    });
+  }
+  const sumN = (types) => types[0].n.map((_, i) => types.reduce((a, t) => a + t.n[i], 0));
+  // one operator for the whole mixture: each type's columns weighted by its share of the particles at that size
+  function mixMat(types, mats) {
+    const tot = sumN(types), nd = tot.length, k = types.length;
+    const fr = types.map((t) => t.n.map((v, i) => (tot[i] > 0 ? v / tot[i] : 1 / k)));
+    const M = mats[0].map((r) => new Float64Array(r.length));
+    mats.forEach((R, c) => R.forEach((r, i) => { const Mi = M[i], f = fr[c]; for (let j = 0; j < nd; j++) Mi[j] += r[j] * f[j]; }));
+    return M;
+  }
+  const sameCfg = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // Full experiment: simulate counts with the truth configuration, invert with two chosen configurations.
+  // job.part (optional): "smps", "aps" or "ops:<k>" runs one instrument only, so a server with a per-request
+  // CPU limit can spread one simulation over several requests. Without it everything runs, as in the page.
   function run(job) {
     const S = Setup(job.params, job.custom);
-    const nTrue = lognormal(S.d, job.modes);
+    const types = mixTypes(job), same = sameCfg(job.truth, job.cfgB);
+    const nTrue = types ? sumN(types) : lognormal(S.d, job.modes);
     const dil = Math.max(1, job.params.dil || 1);
-    const part = job.part || null, want = (k) => !part || part === k;
+    const part = job.part || null;
+    const mixOut = types ? types.map((t) => ({ name: t.name, n: t.n })) : null;
+    // APS and optical counters: truth counts from the mixture; B inverts knowing it, A with the effective properties
+    const apsRun = (rnd) => {
+      const a = job.aps, adil = Math.max(1, a.dil || 1);
+      const rows = types ? mixMat(types, types.map((t) => t.S.apsForward(job.truth, a))) : S.apsForward(job.truth, a);
+      const amean = matvec(rows, nTrue).map((v) => v / adil);
+      const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice();
+      const sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
+      const B = types ? S.invertRows(acounts, same ? rows : mixMat(types, types.map((t) => t.S.apsForward(job.cfgB, a)))) : S.apsInvert(acounts, job.cfgB, a);
+      return { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(B) };
+    };
+    const opsRun = (o, rnd) => {
+      const odil = Math.max(1, o.dil || 1);
+      const rows = types ? mixMat(types, types.map((t) => t.S.opsForward(job.truth, o))) : S.opsForward(job.truth, o);
+      const omean = matvec(rows, nTrue).map((v) => v / odil);
+      const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice();
+      const sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
+      const B = types ? S.invertRows(ocounts, same ? rows : mixMat(types, types.map((t) => t.S.opsForward(job.cfgB, o)))) : S.opsInvert(ocounts, job.cfgB, o);
+      return { name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(B), range: [o.dmin, o.dmax] };
+    };
     if (part === "aps" || /^ops:/.test(part || "")) {
       const rnd = mulberry32((job.seed || 1) + 7919 * (part === "aps" ? 1 : 2 + (+part.split(":")[1] || 0)));
       let aps = null, ops = [];
-      if (part === "aps" && job.aps) {
-        const a = job.aps, adil = Math.max(1, a.dil || 1), rows = S.apsForward(job.truth, a), amean = matvec(rows, nTrue).map((v) => v / adil);
-        const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice(), sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
-        aps = { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(S.apsInvert(acounts, job.cfgB, a)) };
-      }
-      if (/^ops:\d+$/.test(part)) {
-        const k = +part.split(":")[1], o = (job.ops || [])[k];
-        if (o) { const odil = Math.max(1, o.dil || 1), rows = S.opsForward(job.truth, o), omean = matvec(rows, nTrue).map((v) => v / odil);
-          const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice(), sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
-          ops = [{ name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(S.opsInvert(ocounts, job.cfgB, o)), range: [o.dmin, o.dmax] }]; }
-      }
-      return { d: Array.from(S.d), nTrue, aps, ops, part };
+      if (part === "aps" && job.aps) aps = apsRun(rnd);
+      if (/^ops:\d+$/.test(part)) { const o = (job.ops || [])[+part.split(":")[1]]; if (o) ops = [opsRun(o, rnd)]; }
+      return { d: Array.from(S.d), nTrue, aps, ops, part, mix: mixOut };
     }
+    const smpsB = () => (types ? (same ? smpsTruthOp().F : mixMat(types, types.map((t) => t.S.operator(job.cfgB).F))) : undefined);
+    let truthOp = null;
+    const smpsTruthOp = () => {
+      if (truthOp) return truthOp;
+      if (!types) { const o = S.operator(job.truth, true); truthOp = { F: o.F, P0: o.parts[0] }; }
+      else { const os = types.map((t) => t.S.operator(job.truth, true)); truthOp = { F: mixMat(types, os.map((o) => o.F)), P0: mixMat(types, os.map((o) => o.parts[0])) }; }
+      return truthOp;
+    };
     if (part === "smps-inv") {   // invert given SMPS counts with one model set (job.which "A" or "B")
-      const inv = S.invert(job.counts, job.which === "A" ? job.cfgA : job.cfgB);
+      const inv = job.which === "A" ? S.invert(job.counts, job.cfgA) : S.invert(job.counts, job.cfgB, 64, smpsB());
       inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil);
       return { part, which: job.which, inv, info: { dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]] } };
     }
     if (part === "smps" || part === "smps-fwd") job = Object.assign({}, job, { aps: null, ops: [] });
-    const { F, parts } = S.operator(job.truth, true);
+    const { F, P0 } = smpsTruthOp();
     const mean = matvec(F, nTrue).map((v) => v / dil);
-    const single = matvec(parts[0], nTrue).map((v) => v / dil);
+    const single = matvec(P0, nTrue).map((v) => v / dil);
     const rnd = mulberry32(job.seed || 1);
     // Measured scan data, when given, replace the simulated counts; the simulation is kept for comparison.
     const counts = job.measured ? S.binMeasured(job.measured) : job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
-    if (part === "smps-fwd") return { part, d: Array.from(S.d), nTrue, tBins: Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin), counts, mean, single,
+    if (part === "smps-fwd") return { part, d: Array.from(S.d), nTrue, mix: mixOut, tBins: Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin), counts, mean, single,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, gfInst: growthFactor(100e-9, S.p.kappa, S.p.rh_inst, S.g.T),
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth) } };
     const scale = (inv) => { inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil); return inv; };
     const invA = scale(S.invert(counts, job.cfgA));
-    const invB = scale(S.invert(counts, job.cfgB));
+    const invB = scale(S.invert(counts, job.cfgB, 64, smpsB()));
     const tBins = Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin);
-    let aps = null;
-    if (job.aps) {
-      const a = job.aps, adil = Math.max(1, a.dil || 1);
-      const rows = S.apsForward(job.truth, a);
-      const amean = matvec(rows, nTrue).map((v) => v / adil);
-      const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice();
-      const sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
-      aps = { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(S.apsInvert(acounts, job.cfgB, a)) };
-    }
-    const ops = (job.ops || []).map((o) => {
-      const odil = Math.max(1, o.dil || 1), rows = S.opsForward(job.truth, o);
-      const omean = matvec(rows, nTrue).map((v) => v / odil);
-      const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice();
-      const sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
-      return { name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(S.opsInvert(ocounts, job.cfgB, o)), range: [o.dmin, o.dmax] };
-    });
+    const aps = job.aps ? apsRun(rnd) : null;
+    const ops = (job.ops || []).map((o) => opsRun(o, rnd));
     return {
-      d: Array.from(S.d), nTrue, tBins, counts, mean, single,
+      d: Array.from(S.d), nTrue, mix: mixOut, tBins, counts, mean, single,
       invA, invB, aps, ops, measured: job.measured ? { name: job.measured.name || "measured scan", bins: counts.filter(Number.isFinite).length } : null,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]],
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth), impCutGeo: (job.truth.impactor === "none") ? null : S.geometricCut(job.truth),
@@ -2741,13 +2798,23 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     };
   }
 
+
   function blockResponse(job) {
     const S = Setup(job.params, job.custom);
     return S.blockCurves(job.truth, job.block);
   }
   function probe(job) {
-    const S = Setup(job.params, job.custom);
-    return S.probe(job.truth, lognormal(S.d, job.modes), job.probe);
+    const types = mixTypes(job);
+    if (!types) { const S = Setup(job.params, job.custom); return S.probe(job.truth, lognormal(S.d, job.modes), job.probe); }
+    // a mixture: each type at this point, summed on the dry size grid (types grow differently with humidity)
+    const rs = types.map((t) => t.S.probe(job.truth, t.n, Object.assign({}, job.probe, { dry: true })));
+    const add = (k) => rs[0][k] ? rs[0][k].map((_, i) => rs.reduce((a, r) => a + (r[k] ? r[k][i] : 0), 0)) : null;
+    const out = Object.assign({}, rs[0], { here: add("here"), single: add("single"), src: add("src"), dry: true,
+      Nsrc: rs.reduce((a, r) => a + r.Nsrc, 0), Nhere: rs.reduce((a, r) => a + r.Nhere, 0), mix: rs.map((r, i) => ({ name: types[i].name, here: r.here })) });
+    const dil = Math.max(1, (job.probe && job.probe.dil) || 1);
+    out.pen = out.here.map((v, i) => (out.src[i] > 0 ? v * dil / out.src[i] : 0));
+    if (out.dma) out.dma = Object.assign({}, out.dma, { N: out.Nhere, Nsingle: rs.reduce((a, r) => a + (r.dma ? r.dma.Nsingle : 0), 0) });
+    return out;
   }
 
   // ---- retrieval: aerosol properties that best explain several instruments' reported distributions ----
@@ -3234,7 +3301,10 @@ window.STREAM_SITE = {
         if (k) custom[v] = k.kind === "charging" ? { k1: k.k1, k2: k.k2 } : { x: k.x, y: k.y };
       }
     }));
-    return { params: p, modes, aps, ops, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
+    // an external mixture from the source block: the total is the sum of every type's modes
+    const mix = state.mix && state.mix.length ? state.mix : null;
+    const modesAll = mix ? mix.flatMap((t) => t.modes) : modes;
+    return { params: p, modes: modesAll, mix, aps, ops, truth: state.cfg.truth, cfgA: state.cfg.A, cfgB: state.cfg.B, custom, noise: $("noise").checked, seed: Math.round(num("seed")) || 1, measured: state.measured || null };
   }
 
   let timer = null, lastRun = null;
@@ -3513,15 +3583,18 @@ window.STREAM_SITE = {
     $("info").textContent = `sizes ${lo.toFixed(1)}–${hi.toFixed(0)} nm · residence ${r.info.tres.toFixed(1)} s · RH at instrument ${Math.round(rhInst * 100)}%, growth ×${r.info.gfInst.toFixed(2)} at 100 nm`;
     // what A and B assume, in words: "same models as Truth" or how many models differ
     const how = (c) => { const k = Object.keys(state.cfg.truth).filter((m) => state.cfg[c][m] !== state.cfg.truth[m]).length; return k ? `${k} simpler model${k === 1 ? "" : "s"}` : "same models as Truth"; };
-    const hA = how("A"), hB = how("B");
+    const hA = how("A") + (r.mix ? ", one effective type" : ""), hB = how("B") + (r.mix ? ", knows the mixture" : "");
     const lg0 = [{ keys: ["Truth"], name: meas ? "Setup aerosol, dry (simulation input)" : "Input aerosol, dry (truth)", color: "var(--s-truth)" }, { keys: ["SMPS A"], inv: "A", inst: "smps", name: meas ? "Measured scan, inversion A" : `SMPS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: ["SMPS B"], inv: "B", inst: "smps", name: meas ? "Measured scan, inversion B" : `SMPS, inversion B (${hB})`, color: "var(--s-b)" }];
     const lg = smpsOff ? lg0.slice(0, 1) : lg0;
+    // an external mixture: each particle type's own truth curve
+    const MIXC = ["#8a5cc2", "#2f9e8f", "#c28a2f", "#c2416b", "#5c7ac2"];
+    (r.mix || []).forEach((t, i) => lg.splice(1 + i, 0, { keys: [`type:${t.name}`], name: `${t.name} (truth)`, color: MIXC[i % MIXC.length], cls: "dash" }));
     if (ref) lg.push({ keys: ["Reference"], name: `Reference: ${ref.name}`, color: "var(--s-mc)" });
     // one entry per optical instrument and inversion, so each curve can be switched off on its own
     opsR.forEach((o) => lg.push({ keys: [`${o.name} A`], inv: "A", inst: "ops", insts: o.name, name: `${o.name}: inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: [`${o.name} B`], inv: "B", inst: "ops", insts: o.name, name: `${o.name}: inversion B (${hB})`, color: "var(--s-b)" }));
     if (aps) lg.push({ keys: ["APS A"], inv: "A", inst: "aps", name: `APS, inversion A (${hA})`, color: "var(--s-a)", cls: "dash" }, { keys: ["APS B"], inv: "B", inst: "aps", name: `APS, inversion B (${hB})`, color: "var(--s-b)" });
     // what A and B assume is said once, on the first A and the first B entry, to keep the legend short
-    const said = {}; lg.forEach((i) => { if (!i.inv) return; if (said[i.inv]) i.name = i.name.replace(/ \((?:\d+ simpler models?|same models as Truth)\)$/, ""); said[i.inv] = true; });
+    const said = {}; lg.forEach((i) => { if (!i.inv) return; if (said[i.inv]) i.name = i.name.replace(/ \([^()]*\)$/, ""); said[i.inv] = true; });
     legend($("lg1"), lg, "c1");
     const decades = []; if (logy) for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) decades.push(Math.pow(10, e));
     const series = [
@@ -3530,6 +3603,7 @@ window.STREAM_SITE = {
       { name: "SMPS B", x: B.x, y: B.y, color: "var(--s-b)", at: (v) => interpLog(B.x, B.y, v) },
     ];
     if (smpsOff) series.splice(1, 2);
+    (r.mix || []).forEach((t, i) => { const y = t.n.map((v) => v * LN10); series.push({ name: `type:${t.name}`, x: dnm, y, color: MIXC[i % MIXC.length], dash: true, width: 1.1, at: (v) => interpLog(dnm, y, v) }); });
     opsR.forEach((o) => series.push(
       { name: `${o.name} A`, x: o.A.x, y: o.A.y, color: "var(--s-a)", dash: true, width: 1, markers: o.A.x.length <= 70, at: (v) => interpLog(o.A.x, o.A.y, v) },
       { name: `${o.name} B`, x: o.B.x, y: o.B.y, color: "var(--s-b)", width: 1, markers: o.B.x.length <= 70, at: (v) => interpLog(o.B.x, o.B.y, v) }));
@@ -3892,6 +3966,7 @@ window.STREAM_SITE = {
         ${dat ? `<span class="delta">${dat.lo.length} bins, ${Math.round(dat.lo[0] * 1e9)}–${Math.round(dat.hi[dat.hi.length - 1] * 1e9)} nm${dat.simulated ? ", simulated" : ""}</span><button type="button" class="small" data-rm="${esc(ins.key)}">Remove</button>` : `<span class="delta">no data</span>`}
         ${comm ? `<label class="chk"><input type="checkbox" data-comm="${esc(ins.key)}" ${fit.data[ins.key] && fit.data[ins.key].comm ? "checked" : ""}> community-corrected response (${comm.datasets} datasets)</label>` : ""}</div>`;
     }).join("") + `<p class="delta">Your instrument isn't listed? Add it to the setup diagram (Add → Instrument), set its type, and run the simulation.</p>` : `<p class="delta">Run the simulation first; the instruments come from the setup.</p>`;
+    if (state.mix && state.mix.length) $("fitRows").insertAdjacentHTML("afterbegin", `<p class="formmsg">The aerosol source is a mixture of ${state.mix.length} particle types. Fitting still assumes one type: it finds the single effective set of properties that best explains your data.</p>`);
     const have = I.filter((i) => fit.data[i.key]);
     $("fitProps").innerHTML = `<span class="delta">Fit:</span> <label class="chk"><input type="checkbox" checked disabled> Size distribution (1–3 modes)</label>` +
       PROPS.map(([k, lab, ok, why]) => { const can = ok(have); return `<label class="chk" title="${can ? "" : esc(why)}"><input type="checkbox" id="fp-${k}" ${can ? (fit["sel_" + k] !== false ? "checked" : "") : "disabled"}> ${lab}${can ? "" : ` <small>(${why})</small>`}</label>`; }).join(" ");
@@ -5045,6 +5120,55 @@ window.STREAM_SITE = {
   }
   function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Run simulation to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
+  // ------------------------------------------------------------ external mixture: particle types on the source block
+  const MIX_PROPS = [["rho", "Density", "kg/m³"], ["n_re", "Refractive index n", ""], ["n_im", "Absorption k", ""], ["chi", "Shape factor χ", ""], ["kappa", "Hygroscopicity κ", ""]];
+  const MIX_MODES = [1, 2, 3].flatMap((i) => [[`m${i}N`, `Mode ${i} number`, "cm⁻³"], [`m${i}G`, `Mode ${i} GMD`, "nm"], [`m${i}S`, `Mode ${i} σg`, ""]]);
+  // the source's own values (or those in use) as the first type when a mixture is started
+  function sourceAsType(n) {
+    const t = { name: n.params.model ? (findModel("source", n.params.model) || {}).model || n.label : "Type 1" };
+    MIX_MODES.concat(MIX_PROPS).forEach(([k]) => { const v = n.params[k] != null && n.params[k] !== "" ? n.params[k] : SRC_FIELDS[k] && $(SRC_FIELDS[k]) ? $(SRC_FIELDS[k]).value : ""; t[k] = v === "" || v == null ? null : +v; });
+    return t;
+  }
+  function mixHtml(n) {
+    const mix = Array.isArray(n.params.mix) ? n.params.mix : [];
+    const presets = modelsFor("source").filter((m) => m.modes || m.m1N != null);
+    const num = (i, k, v) => `<input type="number" step="any" data-mx="${i}:${k}" value="${v == null ? "" : esc(v)}" aria-label="${k}">`;
+    const cards = mix.map((t, i) => `<div class="mixcard"><div class="mixhead"><input type="text" data-mx="${i}:name" value="${esc(t.name || "")}" aria-label="Type name">
+        <select data-mxpre="${i}" aria-label="Fill from a source preset"><option value="">Fill from a preset…</option>${presets.map((m) => `<option value="${esc(m.id)}">${esc(m.maker ? m.maker + " " + m.model : m.model)}</option>`).join("")}</select>
+        <button type="button" class="small" data-mxrm="${i}">Remove</button></div>
+      <table class="mixtbl"><tr><th></th><th>N <small>cm⁻³</small></th><th>GMD <small>nm</small></th><th>σg</th></tr>
+        ${[1, 2, 3].map((k) => `<tr><th>Mode ${k}</th><td>${num(i, `m${k}N`, t[`m${k}N`])}</td><td>${num(i, `m${k}G`, t[`m${k}G`])}</td><td>${num(i, `m${k}S`, t[`m${k}S`])}</td></tr>`).join("")}</table>
+      <div class="mixprops">${MIX_PROPS.map(([k, l, u]) => `<label>${l}${u ? ` <small>${u}</small>` : ""}${num(i, k, t[k])}</label>`).join("")}</div></div>`).join("");
+    return `<details class="dg-mix" ${mix.length ? "open" : ""}><summary>Particle types (external mixture)${mix.length ? ` · ${mix.length}` : ""}</summary>
+      <p class="delta">${mix.length ? "The aerosol is the sum of these types, each with its own sizes and properties; the size modes above are not used. The properties above are the single effective set that inversion A assumes, as instrument software does; inversion B knows the mixture. A blank property takes the effective value." : "When particles differ in composition or shape (an external mixture), give each type its own size distribution and properties. The first type starts as the aerosol above."}</p>
+      ${cards}<div class="runbar"><button type="button" class="small" id="dgi-mixadd">Add a particle type</button>${mix.length ? `<button type="button" class="small" id="dgi-mixclear">Back to one type</button>` : ""}</div></details>`;
+  }
+  function wireMix(n) {
+    const box = $("dg-inspector");
+    box.querySelectorAll("[data-mx]").forEach((inp) => inp.addEventListener("input", () => {
+      const [i, k] = inp.dataset.mx.split(":"), t = n.params.mix[+i]; if (!t) return;
+      t[k] = k === "name" ? inp.value : inp.value === "" ? null : +inp.value; changed(false);
+    }));
+    box.querySelectorAll("[data-mxpre]").forEach((sel) => sel.addEventListener("change", () => {
+      const m = findModel("source", sel.value), t = n.params.mix[+sel.dataset.mxpre]; if (!m || !t) return;
+      const v = modelValues("source", m); MIX_MODES.concat(MIX_PROPS).forEach(([k]) => { t[k] = v[k] != null && v[k] !== "" ? +v[k] : null; });
+      if (!t.name || /^Type \d+$/.test(t.name)) t.name = m.model; changed(true);
+    }));
+    box.querySelectorAll("[data-mxrm]").forEach((b) => b.addEventListener("click", () => { n.params.mix.splice(+b.dataset.mxrm, 1); if (!n.params.mix.length) delete n.params.mix; changed(true); }));
+    if ($("dgi-mixadd")) $("dgi-mixadd").addEventListener("click", () => {
+      if (!Array.isArray(n.params.mix) || !n.params.mix.length) n.params.mix = [sourceAsType(n)];
+      n.params.mix.push({ name: `Type ${n.params.mix.length + 1}`, m1N: null, m1G: null, m1S: null }); changed(true);
+    });
+    if ($("dgi-mixclear")) $("dgi-mixclear").addEventListener("click", () => { delete n.params.mix; changed(true); });
+  }
+  // the source's types as the engine wants them (modes in m); null for a single type
+  function mixOf(srcN) {
+    const raw = srcN && Array.isArray(srcN.params.mix) ? srcN.params.mix : [];
+    const out = raw.map((t) => { const o = { name: t.name || "type", modes: [1, 2, 3].filter((i) => +t[`m${i}N`] > 0 && +t[`m${i}G`] > 0 && +t[`m${i}S`] > 1).map((i) => [+t[`m${i}N`], +t[`m${i}G`] * 1e-9, +t[`m${i}S`]]) };
+      MIX_PROPS.forEach(([k]) => { if (t[k] != null && t[k] !== "" && isFinite(+t[k])) o[k] = +t[k]; }); return o; }).filter((t) => t.modes.length);
+    return out.length ? out : null;
+  }
+
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
   const SRC_FIELDS = { m1N: "m1N", m1G: "m1G", m1S: "m1S", m2N: "m2N", m2G: "m2G", m2S: "m2S", m3N: "m3N", m3G: "m3G", m3S: "m3S", rho: "rho", n_re: "nre", n_im: "nim", chi: "chi", kappa: "kappa" };
@@ -5149,10 +5273,12 @@ window.STREAM_SITE = {
         ${n.type === "source" ? "" : `<div class="fld"><label for="dgi-type">Type</label><select id="dgi-type">${catOf(n.type).types.map((k) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${TYPES[k].label}</option>`).join("")}</select></div>`}
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
         ${MODEL_TYPES.includes(n.type) ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
+        ${n.type === "source" ? mixHtml(n) : ""}
         ${flowFields(n)}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
+      if (n.type === "source") wireMix(n);
       // changing the kind turns the block into that kind's first type; position, tubes and measured data stay
       $("dgi-kind").addEventListener("change", (e) => {
         const cat = CATS.find((c) => c.key === e.target.value); if (!cat || !cat.types.length || cat === catOf(n.type)) return;
@@ -5247,6 +5373,7 @@ window.STREAM_SITE = {
     $("dryOn").checked = !!v.dryer; if (v.dryer) { setv("dryRH", v.dryer.rh_out_pct); setv("dryL", v.dryer.length_m); setv("dryD", v.dryer.id_mm); }
     $("apsOn").checked = !!v.aps; if (v.aps) { setv("apsQ", v.aps.flow_lpm); setv("apsT", v.aps.sample_s); setv("apsLo", v.aps.d50_lo_um); setv("apsCut", v.aps.cut_um); setv("apsRes", v.aps.res); }
     UI.state.diagram = v.branches; UI.showDiagramNote();
+    UI.state.mix = mixOf(pl.sourceId ? st.graph.nodes.find((x) => x.id === pl.sourceId) : st.graph.nodes.find((x) => x.type === "source"));
     if (aerosol) aerosol.slice(0, 3).forEach((m, i) => { setv(`m${i + 1}N`, m[0]); setv(`m${i + 1}G`, m[1] * 1e9); setv(`m${i + 1}S`, m[2]); });
     // the source block's output and particle properties, where set, replace the Setup values
     const srcN = pl.sourceId ? st.graph.nodes.find((x) => x.id === pl.sourceId) : st.graph.nodes.find((x) => x.type === "source");
@@ -5537,7 +5664,7 @@ Rules:
     let r, uf = null;
     try {
       uf = uploadFactor(path, skipLast, edgeQ, params, truth, V, job);
-      r = UI.engine().probe({ params, modes: job.modes, truth, custom: job.custom,
+      r = UI.engine().probe({ params, modes: job.modes, mix: job.mix, truth, custom: job.custom,
         probe: { segments: seg.segs, rh: seg.rh, dil: seg.dil, impactor: !!imp, neutralized: neu, dmaV: V, cpc: cpcAfter, dmaLoss: true, factor: uf ? Array.from(uf.f) : null } });
     } catch (err) { return hide("The probe couldn't be computed for this point."); }
     body.hidden = false; empty.hidden = true;
@@ -5546,6 +5673,7 @@ Rules:
     lastCtx = { sel, path, edgeQ, job, params, truth, V }; lastProbeR = r;
     try { renderMeas(); } catch (err) { $("dg-mout").innerHTML = `<p class="formmsg err">Couldn't compare the measured data here.</p>`; }
   }
+  const MIX_COLORS = ["#8a5cc2", "#2f9e8f", "#c28a2f", "#c2416b", "#5c7ac2"];
   function drawProbe(r, ctx) {
     const LN10 = Math.LN10;
     const xs = r.x.map((v) => v * 1e9), ds = r.d.map((v) => v * 1e9);
@@ -5557,13 +5685,14 @@ Rules:
       { name: "At the source (dry)", x: ds, y: src, color: "var(--s-truth)", width: 1.25, dash: true, at: (v) => UI.interpLog(ds, src, v) },
       { name: ctx.dmaNode ? "Leaving the DMA, all charges" : "At this point", x: xs, y: here, color: "var(--s-b)", area: true, areaOpacity: 0.15, at: (v) => UI.interpLog(xs, here, v) },
     ];
+    (r.mix || []).forEach((m, i) => { const y = m.here.map((v) => v * LN10); series.push({ name: `${m.name} here`, x: xs, y, color: MIX_COLORS[i % MIX_COLORS.length], width: 1, dash: true, at: (v) => UI.interpLog(xs, y, v) }); });
     if (single) series.push({ name: "Singly charged only", x: xs, y: single, color: "var(--s-a)", dash: true, at: (v) => UI.interpLog(xs, single, v) });
     const ex = ctx.item && measDist(ctx.item);
     if (ex) series.push({ name: `Measured: ${ex.name}`, x: ex.x, y: ex.y, color: "var(--s-mc)", width: 1.25, markers: ex.x.length <= 80, at: (v) => (v < ex.x[0] || v > ex.x[ex.x.length - 1]) ? NaN : UI.interpLog(ex.x, ex.y, v) });
     UI.legend($("dg-plg"), series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "" })));
     UI.drawChart($("dg-pc"), {
       label: "Size distribution at the probed point",
-      x: { domain: [3, 20000], log: true, ticks: [3, 10, 100, 1000, 10000], title: `Diameter at this point's humidity (nm)`, fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
+      x: { domain: [3, 20000], log: true, ticks: [3, 10, 100, 1000, 10000], title: r.dry ? "Particle diameter, dry (nm); a mixture of types" : `Diameter at this point's humidity (nm)`, fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
       y: { domain: [ymin, ymax], log: true, ticks: decades, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2) },
       series,
     });
@@ -6283,10 +6412,10 @@ Rules:
     return cfg;
   }
   // transfer function of one block or tube on the dry grid, and a short note on how it was found
-  function fwdT(item, isEdge, path, edgeQ, job, all) {
+  function fwdT(item, isEdge, path, edgeQ, job, all, props) {
     const xs = gridNm(), ones = xs.map(() => 1);
     const cfg = fwdCfg(item, isEdge, path, all);
-    const params = Object.assign({}, job.params, { rh_src: (+path.nodes[0].params.rh_pct || 0) / 100, segments: null });
+    const params = Object.assign({}, job.params, props || {}, { rh_src: (+path.nodes[0].params.rh_pct || 0) / 100, segments: null });
     let V = null;
     if (!isEdge && item.type === "dma") {
       const dp = item.params; V = dmaVolts(item);
@@ -6309,7 +6438,7 @@ Rules:
     return { y, note };
   }
   // all transfer functions of the setup for one choice of models. all = a model set used for every block (inversion A or B)
-  function fwdTransfers(all) {
+  function fwdTransfers(all, props) {
     const g = st.graph; if (!g) return null;
     let job; try { job = UI.readJob(); } catch (err) { return { err: err.message }; }
     const pl = plan(g);
@@ -6328,10 +6457,28 @@ Rules:
     order.forEach((n) => {
       const path = n.type === "source" ? { nodes: [n], edges: [] } : findPath(g, (x) => x.id === n.id);
       if (!path) return; paths.set(n.id, path);
-      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all));
-      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all)); });
+      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all, props));
+      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all, props)); });
     });
     return { g, job, order, ins, outs, nodeT, tubeT, paths, edgeQ, byId, cyclic: order.length < reach.size };
+  }
+  // A mixture: each type through the setup with its own properties, then summed. The returned transfers are the
+  // mixture's effective ones (total out ÷ total in), so back-calculation divides by what the whole aerosol sees.
+  const typeProps = (t) => { const o = {}; ["rho", "n_re", "n_im", "chi", "kappa"].forEach((k) => { if (t[k] != null) o[k] = t[k]; }); return o; };
+  function mixForward(all, mix) {
+    const xs = gridNm(), dm = xs.map((v) => v * 1e-9);
+    const parts = mix.map((t) => { const tr = fwdTransfers(all, typeProps(t)); return { t, tr, fwd: fwdPropagate(tr, UI.engine().lognormal(dm, t.modes)) }; });
+    const tr0 = parts[0].tr; if (!tr0 || tr0.err) return { tr: tr0 };
+    const sum = (get) => { const arrs = parts.map(get).filter(Boolean); return arrs.length ? arrs[0].map((_, i) => arrs.reduce((a, x) => a + x[i], 0)) : null; };
+    const nodes = new Map(), tubes = new Map(), nodeT = new Map(), tubeT = new Map();
+    const ratio = (o, i) => (o && i ? o.map((v, k) => (i[k] > 0 ? v / i[k] : 1)) : null);
+    tr0.order.forEach((n) => {
+      const inl = sum((p) => p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).inlet), out = sum((p) => p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).outlet);
+      nodes.set(n.id, { inlet: inl, outlet: out, notes: (parts[0].fwd.nodes.get(n.id) || {}).notes || [], types: parts.map((p) => ({ name: p.t.name, inlet: p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).inlet, outlet: p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).outlet })) });
+      if (tr0.nodeT.has(n.id)) nodeT.set(n.id, { y: ratio(out, inl) || tr0.nodeT.get(n.id).y, note: [tr0.nodeT.get(n.id).note, "mixture: total out ÷ total in"].filter(Boolean).join("; ") });
+      (tr0.outs.get(n.id) || []).forEach((e) => { const o = sum((p) => p.fwd.tubes.get(e.id)); if (o) { tubes.set(e.id, o); if (tr0.tubeT.has(e.id)) tubeT.set(e.id, { y: ratio(o, out) || tr0.tubeT.get(e.id).y, note: tr0.tubeT.get(e.id).note }); } });
+    });
+    return { tr: Object.assign({}, tr0, { nodeT, tubeT }), fwd: { nodes, tubes }, src: sum((p) => p.fwd.nodes.get(tr0.order[0].id).outlet) };
   }
   // carry a source distribution through the setup: inlet and outlet of every block, outlet of every tube
   function fwdPropagate(tr, src) {
@@ -6411,7 +6558,8 @@ Rules:
       if (r.aps && starts.aps) invs.push(["APS", starts.aps, r.aps.A.d, r.aps.A.y, r.aps.B.d, r.aps.B.y]);
       (r.ops || []).forEach((o, i) => { const n = opsNode(o.name, i); if (n) invs.push([o.name, n, o.A.d, o.A.y, o.B.d, o.B.y]); });
       [["A", lr.job.cfgA], ["B", lr.job.cfgB]].forEach(([c, cfg], ci) => {
-        const trc = fwdTransfers(cfg); if (!trc || trc.err) return;
+        // A assumes one effective particle type; B knows the mixture, so its transfers are the mixture's
+        const trc = c === "B" && lr.job.mix ? mixForward(cfg, lr.job.mix).tr : fwdTransfers(cfg); if (!trc || trc.err) return;
         invs.forEach((iv) => {
           const src = interpGrid(Array.from(iv[2 + ci * 2], (v) => v * 1e9), Array.from(iv[3 + ci * 2])); if (!src) return;
           const prop = fwdPropagate(trc, src), at = prop.nodes.get(iv[1].id);
@@ -6435,12 +6583,14 @@ Rules:
   function network(force) {
     if (!st.graph) return null;
     const lr = UI.getLastRun && UI.getLastRun();
-    const sig = JSON.stringify([st.graph, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
+    const sig = JSON.stringify([st.graph, UI.state.mix, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
     if (!force && fwdCache && fwdCache.sig === sig) return fwdCache;
-    const tr = fwdTransfers(null);
+    let job0 = null; try { job0 = UI.readJob(); } catch (e) { job0 = null; }
+    let tr, src, fwd;
+    const xs = gridNm();
+    if (job0 && job0.mix) { const m = mixForward(null, job0.mix); tr = m.tr; if (tr && !tr.err) { fwd = m.fwd; src = m.src; } }
+    else { tr = fwdTransfers(null); if (tr && !tr.err) { src = UI.engine().lognormal(xs.map((v) => v * 1e-9), tr.job.modes); fwd = fwdPropagate(tr, src); } }
     if (!tr || tr.err) { fwdCache = { sig, err: tr ? tr.err : "No setup yet." }; return fwdCache; }
-    const xs = gridNm(), src = UI.engine().lognormal(xs.map((v) => v * 1e-9), tr.job.modes);
-    const fwd = fwdPropagate(tr, src);
     let sources = [];
     try { sources = backSources(tr); } catch (err) { sources = []; }
     const back = sources.map((s) => Object.assign({}, s, { est: backWalk(tr, s.start.id, s.v) })).filter((s) => s.est);
@@ -6533,6 +6683,7 @@ Rules:
     else {
       if (row.r.inlet) ser.push({ name: "In", y: row.r.inlet.map((v) => v * LNT), color: "var(--s-truth)", dash: true });
       if (row.r.outlet) ser.push({ name: !row.isEdge && DETECTORS.includes(row.item.type) ? "Counted" : row.item.type === "source" ? "Source" : "Out", y: row.r.outlet.map((v) => v * LNT), color: "var(--s-b)", area: true, width: 2 });
+      (row.r.types || []).forEach((t, i) => { if (t.outlet) ser.push({ name: `${t.name}, out`, y: t.outlet.map((v) => v * LNT), color: MIX_COLORS[i % MIX_COLORS.length], dash: true, width: 1.1 }); });
     }
     netChart($("fwdChart"), $("fwdLg"), ser, pen);
   }
