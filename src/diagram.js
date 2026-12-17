@@ -626,14 +626,14 @@
       <p class="delta">${[hasIn && dIn != null && fl.in == null ? `Default inlet ${show(dIn)} ${U.flow}` : "", hasIn && sIn != null ? `Arriving: ${fmtQty(sIn, "flow")}` : hasIn ? "Arriving: set by what the block draws" : "", hasOut && sOut != null ? `Leaving: ${fmtQty(sOut, "flow")}` : ""].filter(Boolean).join(" · ")}</p>
       ${iss.map((i) => `<p class="formmsg err">${esc(i.text)}</p>`).join("")}</div>`;
   }
-  function openBlock() {
+  let openBlock = function () {
     if (!st.sel) return;
     const g = st.graph, it = st.sel.kind === "node" ? g.nodes.find((x) => x.id === st.sel.id) : null;
     const e = st.sel.kind !== "node" ? g.edges[st.sel.i] || g.edges.find((x) => x.id === st.sel.id) : null;
     $("blockDlgH").textContent = it ? `Inside: ${it.label}` : "Inside this tube";
     const d = $("blockDlg"); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
     window.streamTrack && window.streamTrack("look-inside");
-  }
+  };
   $("blockDlgClose").addEventListener("click", () => $("blockDlg").close());
   $("dg-svg").addEventListener("dblclick", (ev) => { if (st.sel && st.sel.kind === "node" && !$("blockDlg").open) setTimeout(openBlock, 0); });
   function inspect() {
@@ -1775,7 +1775,354 @@ Rules:
   function interpLin(X, Y, v) { if (!(v >= X[0] && v <= X[X.length - 1])) return NaN; let i = 1; while (i < X.length - 1 && X[i] < v) i++; const f = X[i] === X[i - 1] ? 0 : (v - X[i - 1]) / (X[i] - X[i - 1]); return Y[i - 1] + f * (Y[i] - Y[i - 1]); }
 
   // ------------------------------------------------------------ used by the fit panel: put a fitted aerosol on the source block
+  // ------------------------------------------------------------ forward analysis and back-calculation
+  // Everything here is on the engine's dry-size grid, as dN/dlnDp (cm⁻³). Each block and tube has a transfer
+  // function T(d) (outlet ÷ inlet); the user picks its model per block (item.fwd), Truth's by default.
+  const FWD_KEYS = { tube: ["line_diff", "line_settle", "line_bend"], dryer: ["line_diff", "line_settle"], impactor: ["impactor"], cyclone: ["impactor"],
+    neutralizer: ["charging", "charges"], dma: ["dma_tf", "dma_loss"], cpc: ["cpc_eff"], aps: ["aps_eff"] };
+  const DETECTORS = ["cpc", "aps", "ops", "opc", "electrometer", "sensor"];
+  const fwdKind = (item, isEdge) => (isEdge ? "tube" : item.type);
+  function dmaVolts(n) { const dp = n.params, v1 = +dp.v_start || 10, v2 = +dp.v_end || 9500, f = ($("dg-pv") ? +$("dg-pv").value : 500) / 1000; return v1 * Math.pow(v2 / v1, f); }
+  // the model set a block uses: Truth (or `all`, for every block alike), with the block's own choices on top
+  function fwdCfg(item, isEdge, path, all) {
+    const cfg = Object.assign({}, all || UI.state.cfg.truth);
+    if (all) return cfg;
+    (FWD_KEYS[fwdKind(item, isEdge)] || []).forEach((k) => { if (item.fwd && item.fwd[k]) cfg[k] = item.fwd[k]; });
+    if (!isEdge && item.type === "dma") { const neu = path && path.nodes.find((x) => x.type === "neutralizer"); if (neu && neu.fwd) ["charging", "charges"].forEach((k) => { if (neu.fwd[k]) cfg[k] = neu.fwd[k]; }); }
+    return cfg;
+  }
+  // transfer function of one block or tube on the dry grid, and a short note on how it was found
+  function fwdT(item, isEdge, path, edgeQ, job, all) {
+    const xs = gridNm(), ones = xs.map(() => 1);
+    const cfg = fwdCfg(item, isEdge, path, all);
+    const params = Object.assign({}, job.params, { rh_src: (+path.nodes[0].params.rh_pct || 0) / 100, segments: null });
+    let V = null;
+    if (!isEdge && item.type === "dma") {
+      const dp = item.params; V = dmaVolts(item);
+      Object.assign(params, { qsh: (+dp.sheath_lpm || 3) / 60000, qa: (+dp.aerosol_lpm || 0.3) / 60000, r2: dp.column === "nano" ? 19.05e-3 : 19.61e-3, L: dp.column === "nano" ? 0.04987 : 0.44369, dma_Leff: +dp.loss_m || 13 });
+    }
+    const up = !all && item.userTF && item.userTF.use ? onGrid(item.userTF, xs) : null;
+    const upNote = up ? `uploaded curve "${item.userTF.name}" in its size range` : "";
+    if (!isEdge && (item.type === "impactor" || item.type === "cyclone") && cfg.impactor === "none") return { y: ones, note: "ignored (model: Ignored)" };
+    const bs = blockSpec(item, isEdge, path, edgeQ, params, cfg, V);
+    if (bs.msg) return up ? { y: up.map((v) => (v == null ? 1 : Math.max(0, v))), note: upNote } : { y: ones, note: TYPES[item.type] && TYPES[item.type].sim === "no" ? "not modeled yet: passes all sizes" : "passes all sizes" };
+    if (!isEdge && item.type === "neutralizer") return { y: ones, note: "total number unchanged; sets the charge distribution used by the DMA" };
+    if (isEdge && !(+item.length_m > 0)) return { y: ones, note: "no length set: passes all sizes" };
+    // contributed curves picked for this block reach the engine the same way as those picked on the Models page
+    const custom = Object.assign({}, job.custom);
+    Object.values(bs.truth).forEach((v) => { if (typeof v === "string" && v.startsWith("user:") && !custom[v]) { const k = (UI.state.contribs || []).find((x) => "user:" + x.id === v); if (k) custom[v] = k.kind === "charging" ? { k1: k.k1, k2: k.k2 } : { x: k.x, y: k.y }; } });
+    const r = UI.engine().blockResponse({ params: bs.params, truth: bs.truth, custom, block: bs.spec });
+    let y = (!isEdge && item.type === "dma" ? r.series[1] : (r.series.find((s) => s.main) || r.series[0])).y.slice();
+    let note = !isEdge && item.type === "dma" ? `at ${V < 100 ? V.toFixed(1) : Math.round(V)} V (set with the probe's voltage slider), all charges` : "";
+    if (up && bs.replaceable !== false) { y = y.map((v, i) => (up[i] == null ? v : Math.max(0, up[i]))); note = upNote; }
+    return { y, note };
+  }
+  // all transfer functions of the setup for one choice of models. all = a model set used for every block (inversion A or B)
+  function fwdTransfers(all) {
+    const g = st.graph; if (!g) return null;
+    let job; try { job = UI.readJob(); } catch (err) { return { err: err.message }; }
+    const pl = plan(g);
+    const edgeQ = new Map(g.edges.map((e) => [e.id, +e.flow_lpm || (pl.ok && pl.edgeQ && pl.edgeQ.get(e.id)) || null]));
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const ins = new Map(), outs = new Map();
+    g.edges.forEach((e) => { if (!byId.has(e.from) || !byId.has(e.to)) return; (ins.get(e.to) || ins.set(e.to, []).get(e.to)).push(e); (outs.get(e.from) || outs.set(e.from, []).get(e.from)).push(e); });
+    // blocks in flow order, starting at the sources; blocks not reached from a source are left out
+    const order = [], seen = new Set(), deg = new Map();
+    const reach = new Set(); const stack = g.nodes.filter((n) => n.type === "source").map((n) => n.id);
+    while (stack.length) { const id = stack.pop(); if (reach.has(id)) continue; reach.add(id); (outs.get(id) || []).forEach((e) => stack.push(e.to)); }
+    reach.forEach((id) => deg.set(id, (ins.get(id) || []).filter((e) => reach.has(e.from)).length));
+    const q = [...reach].filter((id) => deg.get(id) === 0);
+    while (q.length) { const id = q.shift(); if (seen.has(id)) continue; seen.add(id); order.push(byId.get(id)); (outs.get(id) || []).forEach((e) => { if (!reach.has(e.to)) return; deg.set(e.to, deg.get(e.to) - 1); if (deg.get(e.to) === 0) q.push(e.to); }); }
+    const nodeT = new Map(), tubeT = new Map(), paths = new Map();
+    order.forEach((n) => {
+      const path = n.type === "source" ? { nodes: [n], edges: [] } : findPath(g, (x) => x.id === n.id);
+      if (!path) return; paths.set(n.id, path);
+      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all));
+      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all)); });
+    });
+    return { g, job, order, ins, outs, nodeT, tubeT, paths, edgeQ, byId, cyclic: order.length < reach.size };
+  }
+  // carry a source distribution through the setup: inlet and outlet of every block, outlet of every tube
+  function fwdPropagate(tr, src) {
+    const res = new Map(), tube = new Map(), nd = gridNm().length;
+    tr.order.forEach((n) => {
+      const r = { inlet: null, outlet: null, notes: [] };
+      if (n.type === "source") r.outlet = src.slice();
+      else {
+        const ein = (tr.ins.get(n.id) || []).filter((e) => tube.has(e.id));
+        if (ein.length) {
+          let ws = 0; const mix = new Float64Array(nd);
+          ein.forEach((e) => { const w = tr.edgeQ.get(e.id) || 1, o = tube.get(e.id); ws += w; for (let i = 0; i < nd; i++) mix[i] += w * o[i]; });
+          r.inlet = Array.from(mix, (v) => v / ws);
+          if (ein.length > 1) r.notes.push("inlets mixed in proportion to their flows");
+          const T = tr.nodeT.get(n.id);
+          if (T) r.outlet = r.inlet.map((v, i) => v * T.y[i]);
+        }
+      }
+      res.set(n.id, r);
+      (tr.outs.get(n.id) || []).forEach((e) => { const T = tr.tubeT.get(e.id); if (T && r.outlet) tube.set(e.id, r.outlet.map((v, i) => v * T.y[i])); });
+    });
+    return { nodes: res, tubes: tube };
+  }
+  // number, surface, volume and mass, PM1 and PM2.5 (by aerodynamic size, Stokes regime) of a distribution on the grid
+  function fwdTotals(n, job, mask) {
+    if (!n) return null;
+    const xs = gridNm(), lx = xs.map(Math.log), rho = (job.params.rho || 1000) / 1000;
+    const chi = UI.state.cfg.truth.shape === "chi" ? Math.max(1, job.params.chi || 1) : 1, k = Math.sqrt(rho / chi);
+    let N = 0, S = 0, Vv = 0, pm1 = 0, pm25 = 0, ok = 0;
+    for (let i = 0; i < xs.length; i++) {
+      const v = n[i]; if (!isFinite(v) || (mask && !mask[i])) continue; ok++;
+      const dl = i === 0 ? lx[1] - lx[0] : i === xs.length - 1 ? lx[i] - lx[i - 1] : 0.5 * (lx[i + 1] - lx[i - 1]), dum = xs[i] / 1000, dN = v * dl;
+      N += dN; S += dN * Math.PI * dum * dum; const vol = dN * Math.PI / 6 * dum * dum * dum; Vv += vol;
+      if (dum * k <= 1) pm1 += vol; if (dum * k <= 2.5) pm25 += vol;
+    }
+    return ok ? { N, S, V: Vv, M: Vv * rho, PM1: pm1 * rho, PM25: pm25 * rho } : null;
+  }
+  // ---- back-calculation: start from what an instrument reports at its inlet and divide upstream by each transfer function
+  const interpGrid = (x, y) => {   // x nm (increasing), y dN/dlnDp → grid, NaN outside the data
+    const xs = gridNm(), ok = x.map((v, i) => [v, y[i]]).filter(([a, b]) => a > 0 && isFinite(b) && b > 0).sort((a, b) => a[0] - b[0]);
+    if (ok.length < 2) return null;
+    const X = ok.map((p) => Math.log(p[0])), Y = ok.map((p) => Math.log(p[1]));
+    return xs.map((v) => { const t = Math.log(v); if (t < X[0] || t > X[X.length - 1]) return NaN; let j = 1; while (j < X.length - 1 && X[j] < t) j++; const f = X[j] === X[j - 1] ? 0 : (t - X[j - 1]) / (X[j] - X[j - 1]); return Math.exp(Y[j - 1] + f * (Y[j] - Y[j - 1])); });
+  };
+  // where each instrument's reading applies: the SMPS reports the aerosol entering its neutralizer (or DMA); others their own inlet
+  function instrumentStarts(g) {
+    const out = {};
+    const sp = findPath(g, (n) => n.type === "cpc", (n) => n.type === "dma");
+    if (sp) { const di = sp.nodes.findIndex((n) => n.type === "dma"), neu = sp.nodes.slice(0, di).reverse().find((n) => n.type === "neutralizer"); const st0 = neu && sp.nodes.indexOf(neu) === di - 1 ? neu : sp.nodes[di]; out.smps = st0; }
+    const ap = findPath(g, (n) => n.type === "aps"); if (ap) out.aps = ap.nodes[ap.nodes.length - 1];
+    out.ops = g.nodes.filter((n) => n.type === "ops").filter((n) => findPath(g, (x) => x === n));
+    return out;
+  }
+  const BACK_TMIN = 1e-3;   // below this transfer the aerosol upstream can't be recovered
+  function backWalk(tr, startId, v) {
+    const path = tr.paths.get(startId); if (!path || !v) return null;
+    const est = new Map(); let cur = v.slice(), reach = v.map(() => 1);
+    est.set(startId, { inlet: cur, reachIn: reach });
+    for (let k = path.nodes.length - 2; k >= 0; k--) {
+      const e = path.edges[k], node = path.nodes[k], Te = tr.tubeT.get(e.id);
+      const out = cur.map((c, i) => (Te && Te.y[i] >= BACK_TMIN ? c / Te.y[i] : NaN)), rOut = reach.map((r, i) => r * (Te ? Te.y[i] : 1));
+      if (node.type === "source") { est.set(node.id, { outlet: out, reachOut: rOut }); break; }
+      const Tn = tr.nodeT.get(node.id);
+      const inl = out.map((c, i) => (Tn && Tn.y[i] >= BACK_TMIN ? c / Tn.y[i] : NaN)), rIn = rOut.map((r, i) => r * (Tn ? Tn.y[i] : 1));
+      est.set(node.id, { inlet: inl, outlet: out, reachIn: rIn, reachOut: rOut });
+      cur = inl; reach = rIn;
+    }
+    return est;
+  }
+  function backSources(tr) {
+    const g = tr.g, starts = instrumentStarts(g), list = [], lr = UI.getLastRun && UI.getLastRun();
+    const opsNode = (name, i) => starts.ops.find((n) => n.label === name) || starts.ops[i];
+    // the run's inversions estimate the source aerosol; carried forward with the same models they give what the instrument saw
+    if (lr && lr.r) {
+      const r = lr.r, invs = [];
+      if (r.invA && starts.smps && !(UI.state.diagram && !UI.state.diagram.smps)) invs.push(["SMPS", starts.smps, r.invA.dj, r.invA.x, r.invB.dj, r.invB.x]);
+      if (r.aps && starts.aps) invs.push(["APS", starts.aps, r.aps.A.d, r.aps.A.y, r.aps.B.d, r.aps.B.y]);
+      (r.ops || []).forEach((o, i) => { const n = opsNode(o.name, i); if (n) invs.push([o.name, n, o.A.d, o.A.y, o.B.d, o.B.y]); });
+      [["A", lr.job.cfgA], ["B", lr.job.cfgB]].forEach(([c, cfg], ci) => {
+        const trc = fwdTransfers(cfg); if (!trc || trc.err) return;
+        invs.forEach((iv) => {
+          const src = interpGrid(Array.from(iv[2 + ci * 2], (v) => v * 1e9), Array.from(iv[3 + ci * 2])); if (!src) return;
+          const prop = fwdPropagate(trc, src), at = prop.nodes.get(iv[1].id);
+          if (at && at.inlet) list.push({ key: `${iv[0]} ${c}`, label: `${iv[0]}, inversion ${c}`, kind: "inv", inv: c, start: iv[1], v: at.inlet });
+        });
+      });
+    }
+    // measured distributions loaded in Fit to data: what the instrument reported at its inlet
+    const fd = (UI.getFitData && UI.getFitData()) || {};
+    Object.entries(fd).forEach(([key, d]) => {
+      if (!d || !d.lo || d.simulated) return;
+      const n = key === "smps" ? starts.smps : key === "aps" ? starts.aps : key.startsWith("ops:") ? starts.ops.find((x) => x.label === key.slice(4)) : null;
+      if (!n) return;
+      const v = interpGrid(d.lo.map((lo, i) => Math.sqrt(lo * d.hi[i]) * 1e9), d.y.map((y) => y / Math.LN10));
+      if (v) list.push({ key: `Measured ${n.label}`, label: `Measured: ${key === "smps" ? "SMPS" : n.label}`, kind: "meas", start: n, v });
+    });
+    return list;
+  }
+  // everything the two tabs and the block dialog show, recomputed when the setup, the models or a run change
+  let fwdCache = null;
+  function network(force) {
+    if (!st.graph) return null;
+    const lr = UI.getLastRun && UI.getLastRun();
+    const sig = JSON.stringify([st.graph, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
+    if (!force && fwdCache && fwdCache.sig === sig) return fwdCache;
+    const tr = fwdTransfers(null);
+    if (!tr || tr.err) { fwdCache = { sig, err: tr ? tr.err : "No setup yet." }; return fwdCache; }
+    const xs = gridNm(), src = UI.engine().lognormal(xs.map((v) => v * 1e-9), tr.job.modes);
+    const fwd = fwdPropagate(tr, src);
+    let sources = [];
+    try { sources = backSources(tr); } catch (err) { sources = []; }
+    const back = sources.map((s) => Object.assign({}, s, { est: backWalk(tr, s.start.id, s.v) })).filter((s) => s.est);
+    // combined best estimate: geometric mean of the estimates, each weighted by how much of the aerosol reaches its instrument
+    const comb = new Map();
+    tr.order.forEach((n) => {
+      const c = {};
+      [["inlet", "reachIn"], ["outlet", "reachOut"]].forEach(([side, rk]) => {
+        const have = back.map((b) => b.est.get(n.id)).filter((e) => e && e[side]);
+        if (!have.length) return;
+        c[side] = xs.map((_, i) => { let ws = 0, s = 0; have.forEach((e) => { const v = e[side][i], w = e[rk][i]; if (isFinite(v) && v > 0 && w > 0) { ws += w; s += w * Math.log(v); } }); return ws > 0 ? Math.exp(s / ws) : NaN; });
+      });
+      if (c.inlet || c.outlet) comb.set(n.id, c);
+    });
+    fwdCache = { sig, tr, xs, src, fwd, back, comb };
+    return fwdCache;
+  }
+
+  // ---- the Forward and Back-calculate tabs, and the section in the block dialog
+  const netSel = { fwd: null, back: null };
+  const fmtC = (v) => (v == null || !isFinite(v) ? "—" : v === 0 ? "0" : v >= 1e4 || v < 0.01 ? v.toExponential(2).replace("e+", "e") : v >= 100 ? Math.round(v).toLocaleString() : v.toPrecision(3));
+  const pctS = (v) => (isFinite(v) ? (v >= 0.9995 ? "100%" : v < 0.001 ? "<0.1%" : `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`) : "—");
+  const LNT = Math.LN10;
+  const optList = (key) => {
+    const comp = (UI.components || []).find((c) => c.key === key); if (!comp) return [];
+    return comp.opts.filter((o) => !o[3]).map((o) => [o[0], o[1]]).concat(comp.custom && UI.userOpts ? UI.userOpts(comp.custom).map((o) => [o[0], "Contributed: " + o[1]]) : []);
+  };
+  const compLabel = (key) => { const c = (UI.components || []).find((x) => x.key === key); return c ? c.label : key; };
+  function modelMenus(item, isEdge, kind) {
+    const keys = FWD_KEYS[kind] || [], truth = UI.state.cfg.truth, ref = isEdge ? `e:${item.id}` : `n:${item.id}`;
+    let h = keys.map((k) => { const cur = (item.fwd && item.fwd[k]) || truth[k];
+      return `<select data-fwd="${ref}" data-k="${k}" aria-label="${esc(compLabel(k))}" title="${esc(compLabel(k))}">${optList(k).map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}${v === truth[k] ? " (Truth)" : ""}</option>`).join("")}</select>`; }).join("");
+    if (item.userTF) h += `<label class="chk"><input type="checkbox" data-fwdtf="${ref}" ${item.userTF.use ? "checked" : ""}> Uploaded: ${esc(item.userTF.name)}</label>`;
+    return h || `<small>no model choice</small>`;
+  }
+  // the model column of rows that aren't selected: "Truth" or what differs from it
+  function modelSummary(item, isEdge, kind) {
+    const keys = FWD_KEYS[kind] || [], truth = UI.state.cfg.truth;
+    if (!keys.length && !item.userTF) return `<small>no model choice</small>`;
+    const diff = keys.filter((k) => item.fwd && item.fwd[k] && item.fwd[k] !== truth[k]).map((k) => { const o = optList(k).find((x) => x[0] === item.fwd[k]); return `${compLabel(k)}: ${o ? o[1] : item.fwd[k]}`; });
+    if (item.userTF && item.userTF.use) diff.push(`uploaded: ${item.userTF.name}`);
+    return `<span class="mdl ${diff.length ? "chg" : ""}">${diff.length ? esc(diff.join("; ")) : keys.length ? "Truth" : ""}</span><small>click to change</small>`;
+  }
+  // user-contributed curves chosen per block must reach the engine like those chosen on the Models page
+  function itemByRef(ref) { const [t, id] = ref.split(":"); return t === "e" ? st.graph.edges.find((e) => e.id === id) : st.graph.nodes.find((n) => n.id === id); }
+  function netChanged() { fwdCache = null; saveLast(); const k = document.querySelector('#rtabs [aria-selected="true"]'); if (k && (k.dataset.rtab === "fwd" || k.dataset.rtab === "back")) renderNet(k.dataset.rtab); }
+  document.addEventListener("change", (ev) => {
+    const s = ev.target;
+    if (s.dataset && s.dataset.fwd) { const it = itemByRef(s.dataset.fwd); if (!it) return; it.fwd = Object.assign({}, it.fwd || {}); if (s.value === UI.state.cfg.truth[s.dataset.k]) delete it.fwd[s.dataset.k]; else it.fwd[s.dataset.k] = s.value; if (!Object.keys(it.fwd).length) delete it.fwd; netChanged(); }
+    else if (s.dataset && s.dataset.fwdtf) { const it = itemByRef(s.dataset.fwdtf); if (it && it.userTF) { it.userTF.use = s.checked; netChanged(); scheduleProbe(); } }
+  });
+  function netRows(N) {
+    const rows = [];
+    N.tr.order.forEach((n) => {
+      rows.push({ id: n.id, item: n, isEdge: false, label: n.label, r: N.fwd.nodes.get(n.id), T: N.tr.nodeT.get(n.id) });
+      (N.tr.outs.get(n.id) || []).forEach((e) => { if (!N.tr.tubeT.has(e.id) || !(+e.length_m > 0)) return; const b = N.tr.byId.get(e.to);
+        const inl = N.fwd.nodes.get(n.id).outlet, out = N.fwd.tubes.get(e.id);
+        rows.push({ id: e.id, item: e, isEdge: true, label: `tube → ${b.label}`, r: { inlet: inl, outlet: out, notes: [] }, T: N.tr.tubeT.get(e.id) }); });
+    });
+    return rows;
+  }
+  function netChart(host, lg, series, pen) {
+    const ys = series.flatMap((s) => s.y.filter((v) => isFinite(v) && v > 0));
+    if (!ys.length) { host.innerHTML = `<p class="delta">Nothing to plot here.</p>`; lg.innerHTML = ""; return; }
+    let spec;
+    if (pen) spec = { domain: [0, 1.05], log: false, ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], title: "Out ÷ in", fmtv: (v) => pctS(v) };
+    else { const ymax = Math.max(...ys) * 2, ymin = Math.max(ymax / 1e7, 1e-4), dec = []; for (let e = Math.ceil(Math.log10(ymin)); e <= Math.floor(Math.log10(ymax)); e++) dec.push(Math.pow(10, e)); spec = { domain: [ymin, ymax], log: true, ticks: dec, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => fmtC(v) }; }
+    const xs = gridNm();
+    UI.legend(lg, series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "", keys: [s.name] })), host.id);
+    UI.drawChart(host, { label: "Size distributions", x: { domain: [3, 20000], log: true, ticks: [3, 10, 100, 1000, 10000], title: "Particle diameter, dry (nm)", fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" }, y: spec,
+      series: series.map((s) => { const k = s.y.map((v, i) => (isFinite(v) && (pen || v > 0) ? i : -1)).filter((i) => i >= 0), X = k.map((i) => xs[i]), Y = k.map((i) => s.y[i]);
+        return { name: s.name, x: X, y: Y, color: s.color, dash: s.dash, width: s.width || 1.6, area: s.area, at: (v) => (v < X[0] || v > X[X.length - 1] ? NaN : UI.interpLog(X, Y, v)) }; }) });
+  }
+  const BACK_COLORS = ["var(--s-a)", "var(--s-b)", "var(--s-mc)", "#8a5cc2", "#2f9e8f", "#c28a2f", "#c2416b", "#5c7ac2"];
+  function renderFwd(N) {
+    const rows = netRows(N), job = N.tr.job;
+    $("fwdStatus").textContent = N.tr.cyclic ? "Part of the setup loops back on itself and was left out." : "";
+    if (!netSel.fwd || !rows.some((r) => r.id === netSel.fwd)) netSel.fwd = (rows.find((r) => DETECTORS.includes(r.item.type)) || rows[1] || rows[0] || {}).id;
+    $("fwdTable").innerHTML = `<thead><tr><th>Block</th><th>Model</th><th class="num">N in → out<small>cm⁻³</small></th><th class="num">Passes<small>by number</small></th><th class="num">Mass in → out<small>µg/m³</small></th><th class="num">PM2.5 out<small>µg/m³</small></th></tr></thead><tbody>` +
+      rows.map((row) => { const a = fwdTotals(row.r.inlet, job), b = fwdTotals(row.r.outlet, job), kind = fwdKind(row.item, row.isEdge), det = !row.isEdge && DETECTORS.includes(row.item.type);
+        const note = [row.T && row.T.note, ...(row.r.notes || [])].filter(Boolean).join("; ");
+        return `<tr data-net="${row.id}" class="${row.isEdge ? "tube" : ""} ${row.id === netSel.fwd ? "sel" : ""}"><td>${esc(row.label)}${det ? "<small>out = counted</small>" : ""}${note ? `<small>${esc(note)}</small>` : ""}</td><td>${row.item.type === "source" ? "<small>setup aerosol</small>" : row.id === netSel.fwd ? modelMenus(row.item, row.isEdge, kind) : modelSummary(row.item, row.isEdge, kind)}</td>
+          <td class="num">${a ? fmtC(a.N) + " → " : ""}${b ? fmtC(b.N) : "—"}</td><td class="num">${a && b ? pctS(b.N / a.N) : "—"}</td><td class="num">${a ? fmtC(a.M) + " → " : ""}${b ? fmtC(b.M) : "—"}</td><td class="num">${b ? fmtC(b.PM25) : "—"}</td></tr>`; }).join("") + "</tbody>";
+    const row = rows.find((r) => r.id === netSel.fwd);
+    if (!row) return;
+    $("fwdSel").textContent = row.label;
+    const pen = $("fwdShow").value === "pen";
+    const ser = [];
+    if (pen) { if (row.T) ser.push({ name: `${row.label}: out ÷ in`, y: row.T.y, color: "var(--s-b)", width: 2 }); }
+    else {
+      if (row.r.inlet) ser.push({ name: "In", y: row.r.inlet.map((v) => v * LNT), color: "var(--s-truth)", dash: true });
+      if (row.r.outlet) ser.push({ name: !row.isEdge && DETECTORS.includes(row.item.type) ? "Counted" : row.item.type === "source" ? "Source" : "Out", y: row.r.outlet.map((v) => v * LNT), color: "var(--s-b)", area: true, width: 2 });
+    }
+    netChart($("fwdChart"), $("fwdLg"), ser, pen);
+  }
+  function backNodes(N) { return N.tr.order.filter((n) => N.back.some((b) => b.est.has(n.id))); }
+  function renderBack(N) {
+    const side = $("backSide").value, job = N.tr.job, nodes = backNodes(N);
+    if (!N.back.length) { $("backTable").innerHTML = ""; $("backStatus").textContent = "Run the simulation, or add measured data under Fit to data, to back-calculate."; $("backChart").innerHTML = ""; $("backLg").innerHTML = ""; $("backSel").textContent = ""; return; }
+    $("backStatus").textContent = `${N.back.length} starting point${N.back.length === 1 ? "" : "s"}`;
+    if (!netSel.back || !nodes.some((n) => n.id === netSel.back)) netSel.back = (nodes.find((n) => n.type === "source") || nodes[0]).id;
+    const cell = (v, ref) => { if (!v) return `<td class="num">—</td>`; const ok = v.map((x) => isFinite(x)), t = fwdTotals(v, job, ok), f = ref ? fwdTotals(ref, job, ok) : null; return `<td class="num">${t ? fmtC(t.N) : "—"}${t && f && f.N > 0 ? `<small>×${(t.N / f.N).toFixed(2)} of forward</small>` : ""}</td>`; };
+    $("backTable").innerHTML = `<thead><tr><th>Block (${side})</th><th class="num">Forward<small>N, cm⁻³</small></th>${N.back.map((b) => `<th class="num">${esc(b.label)}<small>N in its range</small></th>`).join("")}<th class="num">Combined</th></tr></thead><tbody>` +
+      nodes.map((n) => { const fw = N.fwd.nodes.get(n.id), ref = fw && (n.type === "source" ? fw.outlet : fw[side]); const sd = n.type === "source" ? "outlet" : side;
+        return `<tr data-net="${n.id}" class="${n.id === netSel.back ? "sel" : ""}"><td>${esc(n.label)}</td><td class="num">${ref ? fmtC(fwdTotals(ref, job).N) : "—"}</td>${N.back.map((b) => { const e = b.est.get(n.id); return cell(e && e[sd], ref); }).join("")}${cell(N.comb.get(n.id) && N.comb.get(n.id)[sd], ref)}</tr>`; }).join("") + "</tbody>";
+    const n = N.tr.byId.get(netSel.back); if (!n) return;
+    const sd = n.type === "source" ? "outlet" : side;
+    $("backSel").textContent = `${n.label}, ${n.type === "source" ? "the source aerosol" : sd}`;
+    const fw = N.fwd.nodes.get(n.id), ser = [];
+    if (fw && fw[sd]) ser.push({ name: "Forward (setup aerosol)", y: fw[sd].map((v) => v * LNT), color: "var(--s-truth)", area: true, width: 1.4 });
+    N.back.forEach((b, i) => { const e = b.est.get(n.id); if (e && e[sd]) ser.push({ name: b.label, y: e[sd].map((v) => v * LNT), color: BACK_COLORS[i % BACK_COLORS.length], dash: b.inv === "A", width: 1.3 }); });
+    const c = N.comb.get(n.id); if (c && c[sd]) ser.push({ name: "Combined", y: c[sd].map((v) => v * LNT), color: "var(--ink)", width: 2.4 });
+    netChart($("backChart"), $("backLg"), ser, false);
+  }
+  function renderNet(k) {
+    const N = network(); if (!N) return;
+    const tab = k === "back" ? "back" : "fwd";
+    if (N.err) { $(tab + "Table").innerHTML = ""; $(tab + "Status").textContent = N.err; return; }
+    if (tab === "fwd") renderFwd(N); else renderBack(N);
+  }
+  ["fwdTable", "backTable"].forEach((id) => $(id).addEventListener("click", (ev) => {
+    if (ev.target.closest("select, input, label")) return;
+    const tr = ev.target.closest("tr[data-net]"); if (!tr) return;
+    const k = id === "fwdTable" ? "fwd" : "back"; netSel[k] = tr.dataset.net; renderNet(k);
+  }));
+  $("fwdShow").addEventListener("change", () => renderNet("fwd"));
+  $("backSide").addEventListener("change", () => renderNet("back"));
+  const csvDownload = (name, cols) => {
+    const n = Math.max(...cols.map((c) => c[1].length)), q = (s) => `"${String(s).replace(/"/g, '""')}"`;
+    const txt = cols.map((c) => q(c[0])).join(",") + "\n" + Array.from({ length: n }, (_, i) => cols.map((c) => (c[1][i] == null || !isFinite(c[1][i]) ? "" : +(+c[1][i]).toPrecision(6))).join(",")).join("\n") + "\n";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv" })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  };
+  $("fwdCsv").addEventListener("click", () => {
+    const N = network(); if (!N || N.err) return;
+    const cols = [["dry_diameter_nm", gridNm()]];
+    netRows(N).forEach((r) => { const L = r.label.replace(/,/g, " "); if (r.r.inlet) cols.push([`${L} in dN/dlogDp`, r.r.inlet.map((v) => v * LNT)]); if (r.r.outlet) cols.push([`${L} out dN/dlogDp`, r.r.outlet.map((v) => v * LNT)]); if (r.T) cols.push([`${L} out/in`, r.T.y]); });
+    csvDownload("stream-forward.csv", cols);
+  });
+  $("backCsv").addEventListener("click", () => {
+    const N = network(); if (!N || N.err || !N.back.length) return;
+    const cols = [["dry_diameter_nm", gridNm()]];
+    backNodes(N).forEach((n) => ["inlet", "outlet"].forEach((sd) => {
+      const fw = N.fwd.nodes.get(n.id); if (fw && fw[sd]) cols.push([`${n.label} ${sd} forward`, fw[sd].map((v) => v * LNT)]);
+      N.back.forEach((b) => { const e = b.est.get(n.id); if (e && e[sd]) cols.push([`${n.label} ${sd} from ${b.label}`, e[sd].map((v) => v * LNT)]); });
+      const c = N.comb.get(n.id); if (c && c[sd]) cols.push([`${n.label} ${sd} combined`, c[sd].map((v) => v * LNT)]);
+    }));
+    csvDownload("stream-back-calculated.csv", cols);
+  });
+  // block dialog: forward in/out and the back-calculated estimates at this block
+  function renderNetDlg() {
+    const box = $("dg-net"); if (!box) return;
+    const it = st.sel && st.sel.kind === "node" ? st.graph.nodes.find((x) => x.id === st.sel.id) : null;
+    if (!it) { box.hidden = true; return; }
+    const N = network(); if (!N || N.err || !N.fwd.nodes.has(it.id)) { box.hidden = true; return; }
+    box.hidden = false;
+    const fw = N.fwd.nodes.get(it.id), T = N.tr.nodeT.get(it.id), ser = [];
+    if (fw.inlet) ser.push({ name: "In (forward)", y: fw.inlet.map((v) => v * LNT), color: "var(--s-truth)", dash: true });
+    if (fw.outlet) ser.push({ name: it.type === "source" ? "Source" : DETECTORS.includes(it.type) ? "Counted (forward)" : "Out (forward)", y: fw.outlet.map((v) => v * LNT), color: "var(--s-b)", area: true, width: 2 });
+    const sd = it.type === "source" ? "outlet" : "inlet";
+    N.back.forEach((b, i) => { const e = b.est.get(it.id); if (e && e[sd]) ser.push({ name: `${b.label} (back, ${sd})`, y: e[sd].map((v) => v * LNT), color: BACK_COLORS[i % BACK_COLORS.length], dash: b.inv === "A", width: 1.2 }); });
+    const c = N.comb.get(it.id); if (c && c[sd]) ser.push({ name: `Combined (back, ${sd})`, y: c[sd].map((v) => v * LNT), color: "var(--ink)", width: 2.2 });
+    const a = fwdTotals(fw.inlet, N.tr.job), b = fwdTotals(fw.outlet, N.tr.job);
+    const model = (FWD_KEYS[it.type] || []).map((k) => { const v = (it.fwd && it.fwd[k]) || UI.state.cfg.truth[k], o = optList(k).find((x) => x[0] === v); return `${compLabel(k)}: ${o ? o[1] : v}`; }).join("; ");
+    $("dg-net-note").textContent = [a && b ? `Number ${fmtC(a.N)} → ${fmtC(b.N)} cm⁻³ (${pctS(b.N / a.N)} passes).` : "", model ? `Forward model: ${model}.` : "", T && T.note ? T.note + "." : "", N.back.length ? "" : "Run the simulation to add back-calculated estimates."].filter(Boolean).join(" ");
+    netChart($("dg-netc"), $("dg-netlg"), ser, false);
+  }
+  $("dg-net-open").addEventListener("click", () => { const it = st.sel && st.sel.id; netSel.fwd = it; netSel.back = it; $("blockDlg").close(); if (UI.setRtab) UI.setRtab("fwd"); });
+  const _openBlock = openBlock;
+  openBlock = function () { _openBlock(); setTimeout(() => { try { renderNetDlg(); } catch (e) { console.error(e); } }, 30); };
+  if (UI.onRun) UI.onRun.push(() => { fwdCache = null; const k = document.querySelector('#rtabs [aria-selected="true"]'); if (k && (k.dataset.rtab === "fwd" || k.dataset.rtab === "back")) renderNet(k.dataset.rtab); if ($("blockDlg").open) renderNetDlg(); });
+
   window.StreamDiagram = {
+    renderNet, network: () => network(true),
     getGraph() { return st.graph ? JSON.parse(JSON.stringify(st.graph)) : null; },
     setSourceAerosol(a) {
       const s0 = st.graph && st.graph.nodes.find((x) => x.type === "source"); if (!s0) return;
