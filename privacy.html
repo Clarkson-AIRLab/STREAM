@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STREAM privacy policy</title>
+<meta name="description" content="What the STREAM website and its Claude connector collect, how it is used, who can see it, how long it is kept, and how to have it deleted.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>:root { --bg: #F4F6F8; --panel: #FFFFFF; --ink: #17202A; --ink-2: #4A5664; --ink-3: #7A8592; --rule: #D9DEE4; --accent: #1F5FA6; --accent-ink: #FFFFFF; --accent-soft: #E3EDF8; --ok: #2E7D4F; --warn: #9A6A00; --warn-soft: #FBF1DA; --err: #A33A2B;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111418; --panel: #181C21; --ink: #E6EAEE; --ink-2: #AEB7C1; --ink-3: #7F8994; --rule: #2E353D; --accent: #6FA3E0; --accent-ink: #0E1216; --accent-soft: #1C2A3A; --warn-soft: #3A2F14; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 1rem/1.55 var(--f-body); }
+main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.brand { font-weight: 700; letter-spacing: .04em; color: var(--ink); text-decoration: none; }
+.eyebrow { font: 500 .75rem/1.4 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+h1 { font-size: 1.7rem; line-height: 1.25; margin: .4rem 0 1rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 .6rem; }
+.card { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 1.25rem 1.4rem; margin: 1rem 0; }
+code, .mono { font-family: var(--f-mono); font-size: .88em; background: var(--accent-soft); padding: .1em .35em; border-radius: 4px; word-break: break-all; }
+.url { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.url code { font-size: .85rem; padding: .45rem .6rem; }
+button, .btn { font: inherit; font-size: .95rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: .5rem 1rem; cursor: pointer; text-decoration: none; display: inline-block; }
+button.ghost, .btn.ghost { background: transparent; color: var(--accent); }
+button:disabled { opacity: .55; cursor: default; }
+input { font: inherit; padding: .45rem .6rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); width: 100%; }
+label { display: grid; gap: .25rem; font-size: .9rem; margin: .5rem 0; }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+.muted { color: var(--ink-2); } .small { font-size: .85rem; }
+.note { background: var(--warn-soft); border-radius: 8px; padding: .7rem .9rem; font-size: .9rem; }
+.err { color: var(--err); } .ok { color: var(--ok); }
+ol li, ul li { margin: .35rem 0; }
+.scopes li { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./">STREAM</a>
+  <div class="eyebrow">Simulator of Train Response for Evaluating Aerosol Measurements</div>
+  <h1>Privacy policy</h1>
+  <p class="small muted">Effective December 17, 2026</p>
+  <p>STREAM is a research tool run by the AIR Lab at Clarkson University, Potsdam, New York. This policy covers the STREAM website and the STREAM connector for Claude and other AI assistants. Questions and requests: <a href="mailto:sdhaniya@clarkson.edu">sdhaniya@clarkson.edu</a>.</p>
+
+  <div class="card">
+    <b>In short</b>
+    <ul>
+      <li>You can use the simulator on the website without an account. Its calculations run in your browser.</li>
+      <li>What you save is private to your account unless you share or publish it.</li>
+      <li>Data you send through the connector is used to answer your request. STREAM saves it only if you ask.</li>
+      <li>We don't sell your information or show advertising.</li>
+      <li>You can ask us to delete your account and everything in it.</li>
+    </ul>
+  </div>
+
+  <h2>What we collect</h2>
+  <ul>
+    <li><b>Account details.</b> Your email address and the name you give. If you sign in with GitHub, GitHub also sends your user name and public profile details, such as your profile picture. We never receive your GitHub password.</li>
+    <li><b>What you save.</b> Setups, measured data, instrument curves, names and notes.</li>
+    <li><b>Instrument streams.</b> If you connect an instrument, its scans, their times and the stream's settings.</li>
+    <li><b>Feedback.</b> What you write in the feedback form and, if you give them, your name, institution, role and email.</li>
+    <li><b>Service logs.</b> Our hosting provider records technical details of requests, such as time, IP address, the app making the request and errors.</li>
+    <li><b>Visit counts.</b> The website counts visits and feature use with GoatCounter, which uses no cookies.</li>
+  </ul>
+  <p>The website keeps your sign-in and some display settings in your browser's storage.</p>
+
+  <h2>When you use STREAM through Claude</h2>
+  <p>Claude sends STREAM the inputs for the tool it runs: for example, the setup, aerosol properties or measured distributions to fit. STREAM doesn't receive the rest of your conversation. The inputs are processed to produce the answer and aren't stored in STREAM unless you ask to save them. Service logs still record that a request was made.</p>
+  <p>When you connect, STREAM gives the assistant a sign-in token that lets it act as you in STREAM. The token includes your email address. STREAM's answers go back to the assistant, whose provider handles them under its own privacy policy. For Claude, that is <a href="https://www.anthropic.com/legal/privacy">Anthropic's</a>.</p>
+
+  <h2>How we use it</h2>
+  <p>To run STREAM, sign you in, keep what you save, answer feedback, fix problems, keep the service secure, and understand in general terms how it is used. We don't use your private data for research or to train models unless you agree.</p>
+
+  <h2>Who can see it</h2>
+  <ul>
+    <li><b>Private items</b> (the default): only you. The people who run STREAM's database can technically reach them, and do so only to fix a problem, keep the service secure, or meet a legal obligation.</li>
+    <li><b>Published items:</b> everyone, under a Creative Commons Attribution 4.0 (CC BY 4.0) license, credited to your display name. You can make an item private again, but copies that others already made stay with them.</li>
+    <li><b>Your display name:</b> other signed-in users can see it. They can't see your email address.</li>
+    <li><b>Feedback:</b> the STREAM editors.</li>
+  </ul>
+  <p>These companies process information for STREAM: Supabase (database, sign-in and calculations, hosted in the United States), GitHub (website hosting and optional sign-in) and GoatCounter (visit counts). Your browser also loads files from Google Fonts and jsDelivr, which receive your IP address when it does. We may disclose information if the law requires it.</p>
+
+  <h2>How long we keep it</h2>
+  <ul>
+    <li><b>Instrument scans:</b> deleted automatically 3 years after they were measured, or earlier if you ask us.</li>
+    <li><b>Account and saved items:</b> until you delete them or ask us to delete your account.</li>
+    <li><b>Feedback:</b> while it is useful for developing STREAM, or until you ask us to delete it.</li>
+    <li><b>Service logs and backups:</b> for the limited period set by our hosting provider.</li>
+  </ul>
+
+  <h2>Your choices</h2>
+  <p>You can remove the connector in Claude's settings at any time. To get a copy of your data, correct it, or delete your account, email <a href="mailto:sdhaniya@clarkson.edu">sdhaniya@clarkson.edu</a> from the address on the account. We'll act on it within 30 days. Deleting an account deletes its setups, library entries, streams and scans, including published items.</p>
+
+  <h2>Please don't send sensitive data</h2>
+  <p>STREAM is for aerosol measurements. Don't put health records, export-controlled data or other sensitive personal information in names, notes or data. STREAM isn't meant for children under 13.</p>
+
+  <h2>Changes</h2>
+  <p>We'll post changes here and update the date above. If a change affects how we use data you already saved, we'll email account holders first.</p>
+</main>
+</body>
+</html>

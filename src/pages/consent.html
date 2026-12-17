@@ -38,7 +38,20 @@
         <label>Your name, as shown on what you share (first sign-in only)<input type="text" id="nm" maxlength="80" autocomplete="name"></label>
         <button type="submit" id="send" class="ghost">Email me a sign-in link</button>
         <p id="msg" class="small" role="status"></p>
-      </form>`);
+      </form>
+      <details class="small" style="margin-top:1rem"><summary>Sign in with a password</summary>
+        <form id="pw"><p class="muted">Only for accounts the STREAM team set up with a password, such as reviewer accounts.</p>
+          <label>Email<input type="email" id="pwmail" required autocomplete="username"></label>
+          <label>Password<input type="password" id="pwpw" required autocomplete="current-password"></label>
+          <button type="submit" id="pwgo" class="ghost">Sign in</button>
+          <p id="pwmsg" class="small" role="status"></p></form></details>`);
+    document.getElementById("pw").onsubmit = async (e) => {
+      e.preventDefault();
+      const m = document.getElementById("pwmsg"), b = document.getElementById("pwgo");
+      b.disabled = true; m.className = "small"; m.textContent = "Signing in…";
+      const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("pwmail").value.trim(), password: document.getElementById("pwpw").value });
+      if (error) { b.disabled = false; m.className = "small err"; m.textContent = "That email and password don't match a STREAM account."; }
+    };      // on success the SIGNED_IN event below shows the approval page
     document.getElementById("gh").onclick = () => sb.auth.signInWithOAuth({ provider: "github", options: { redirectTo: here } });
     document.getElementById("em").onsubmit = async (e) => {
       e.preventDefault();
@@ -65,7 +78,7 @@
         <li>read the setups, library entries and instrument streams your account can see</li>
         <li>save setups, data and library entries to your account (private), and publish or unpublish them when you ask</li>
       </ul>
-      <p class="small muted">It can't see your password or email address, and it can't change your account settings.</p>
+      <p class="small muted">It never gets your password. Its sign-in details include your email address. <a href="../privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
       <div class="row"><button type="button" id="ok">Allow</button><button type="button" id="no" class="ghost">Deny</button>
         <button type="button" id="other" class="ghost" title="Sign out and use another account">Not you?</button></div>
       <p id="msg" class="small" role="status"></p>`);

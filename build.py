@@ -23,6 +23,7 @@ cfg = _json.loads((here / "supabase" / "project.json").read_text())
 css = (src / "pages" / "shared.css").read_text()
 mcp_url = cfg["url"].rstrip("/") + "/functions/v1/stream-mcp"
 (here / "claude.html").write_text((src / "pages" / "claude.html").read_text().replace("/*CSS*/", css).replace("/*MCP_URL*/", mcp_url))
+(here / "privacy.html").write_text((src / "pages" / "privacy.html").read_text().replace("/*CSS*/", css))
 (here / "oauth").mkdir(exist_ok=True)
 (here / "oauth" / "consent.html").write_text((src / "pages" / "consent.html").read_text().replace("/*CSS*/", css)
     .replace("/*CONFIG*/", _json.dumps({"url": cfg["url"], "publishable_key": cfg["publishable_key"]})))
