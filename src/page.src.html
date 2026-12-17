@@ -172,6 +172,16 @@ table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
 #swTable td.cur, #swTable th.cur { font-weight: 600; }
 .sharebox { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
 .fittable td.num { text-align: right; }
+.nettable { font-size: 0.8rem; border-collapse: collapse; width: 100%; }
+.nettable th, .nettable td { padding: 3px 6px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.nettable th { text-align: left; font-weight: 600; white-space: nowrap; position: sticky; top: 0; background: var(--panel); }
+.nettable tr[data-net] { cursor: pointer; }
+.nettable tr[data-net]:hover td { background: var(--rule-2); }
+.nettable tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.nettable tr.tube td:first-child { padding-left: 1.2rem; color: var(--ink-3); }
+.nettable select { font-size: 0.74rem; max-width: 12rem; margin: 1px 0; display: block; }
+.nettable small { color: var(--ink-3); display: block; }
+.nettable .mdl { font-size: 0.76rem; } .nettable .mdl.chg { color: var(--accent); font-weight: 600; }
 .fittable { margin-bottom: 14px; }
 /* compact (single-screen) view: details hidden until asked for */
 body.compact [data-detail] { display: none !important; }
@@ -226,7 +236,8 @@ body.dg-pending #run { box-shadow: 0 0 0 3px var(--warn-soft), 0 0 0 4px var(--w
 .tour-pop { position: fixed; z-index: 81; width: min(21rem, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 0.9rem 1rem; box-shadow: 0 12px 32px rgba(0,0,0,.2); font-size: 0.88rem; }
 .tour-pop p { margin: 0.35rem 0 0.6rem; color: var(--ink-2); }
 .lgitem { display: inline-flex; align-items: center; gap: 4px; }
-.lgitem input.lgchk { margin: 0; cursor: pointer; }
+.lgitem input.lgchk { margin: 0 2px 0 0; cursor: pointer; width: 1.05rem; height: 1.05rem; flex: none; }
+.lgitem { gap: 5px; }
 .lgitem:has(input.lgchk:not(:checked)) > :not(input) { opacity: 0.45; text-decoration: line-through; }
 .lginv { all: unset; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border-bottom: 1px dotted var(--ink-3); }
 .lginv:hover, .lginv:focus-visible { color: var(--accent); outline: none; }
@@ -293,9 +304,12 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact #simbar .runbar { gap: 6px 12px; }
   body.compact #simbar > p { display: none; }
   /* results row: chart on the left, tabbed panel on the right */
-  body.compact #results { display: grid; grid-template-columns: minmax(0, var(--rl, 56%)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head tabs" "chart panel"; gap: 6px 10px; }
+  body.compact #results { display: grid; grid-template-columns: minmax(0, var(--rl, 56%)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "chart panel"; gap: 6px 10px; }
+  body.compact #results > .sec-head > .rtabs { flex: none; margin: 0 0 -1px auto; align-self: end; }
+  body.compact #results > .sec-head > #info { flex: 1 1 0; min-width: 0; }
   body.compact #results > .sec-head { grid-area: head; }
-  body.compact .rtabs { grid-area: tabs; display: flex; gap: 4px; align-self: end; }
+  body.compact .rtabs { grid-area: tabs; display: flex; flex-wrap: nowrap; gap: 3px; align-self: end; min-width: 0; }
+  @media (max-width: 1440px) { body.compact .rtabs button { padding: 4px 7px; font-size: 0.74rem; } body.compact .rtab-sep { margin-left: 0.2rem; padding-left: 0.35rem; } }
   body.compact .rtabs button { font-size: 0.78rem; padding: 4px 10px; border-radius: 4px 4px 0 0; border: 1px solid var(--rule); background: var(--bg); color: var(--ink-2); }
   body.compact .rtabs button[aria-selected="true"] { background: var(--panel); color: var(--ink); border-bottom-color: var(--panel); font-weight: 600; }
   body.compact #results .results { display: contents; }
@@ -313,8 +327,8 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact .split-chart { right: -11px; }
   body.compact #diagram { position: relative; }
   body.compact #diagram > .dg-work { position: relative; }
-  body.compact #c1card .legend { font-size: 0.72rem; line-height: 1.3; max-height: 5.4em; overflow-y: auto; align-items: center; }
-  body.compact #c1card .legend .lgchk { width: 0.95em; height: 0.95em; }
+  body.compact #c1card .legend { font-size: 0.72rem; line-height: 1.3; max-height: 6.2em; overflow-y: auto; align-items: center; gap: 4px 12px; }
+  body.compact #c1card .legend .lgchk { width: 1.05rem; height: 1.05rem; }
   body.compact #c1card > .chk { font-size: 0.74rem; }
 
   body.compact .ws .chart > svg { display: block; height: 100%; width: auto; max-width: 100%; margin: 0 auto; }
@@ -330,6 +344,12 @@ button.lnk:hover, button.lnk:focus-visible { color: var(--accent); }
   body.compact #results.sweepmode #sweep-card .fitcharts { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   body.compact #results.sweepmode #sweep-card .chart { min-height: 0; height: auto; max-width: none; }
   /* Fit to your data: inputs on the left, data and fit charts on the right */
+  body.compact #results.netmode #fwd-card.on, body.compact #results.netmode #back-card.on { grid-column: 1 / -1; grid-row: 2; display: grid; overflow: hidden; grid-template-columns: minmax(26rem, 1.15fr) minmax(0, 1fr); gap: 1rem; }
+  body.compact #results.netmode .fit-left { overflow: auto; min-height: 0; padding-right: 0.3rem; }
+  body.compact #results.netmode .fit-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  body.compact #results.netmode .fit-right .fitcharts { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr); }
+  body.compact #results.netmode .fit-right .chart { min-height: 0; height: auto; max-width: none; }
+  body.compact #results.netmode #c1card { display: none !important; }
   body.compact #results.fitmode #fit-card.on { grid-column: 1 / -1; grid-row: 2; display: grid; overflow: hidden; grid-template-columns: minmax(26rem, 1fr) minmax(0, 1.25fr); gap: 1rem; }
   body.compact #results.fitmode #fit-card > .fit-left { overflow: auto; min-height: 0; padding-right: 0.3rem; }
   body.compact #results.fitmode #fit-card > .fit-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -647,6 +667,8 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       <span class="rtab-sep" aria-hidden="true">Analyze</span>
       <button type="button" role="tab" data-rtab="fit" aria-selected="false" title="Find the aerosol properties that explain your measured data">Fit to data</button>
       <button type="button" role="tab" data-rtab="sweep" aria-selected="false" title="Vary one aerosol property and see what each instrument reports">Parametric</button>
+      <button type="button" role="tab" data-rtab="fwd" aria-selected="false" title="The aerosol entering and leaving every block, with a model you choose for each block">Forward</button>
+      <button type="button" role="tab" data-rtab="back" aria-selected="false" title="Back-calculate: what each instrument's result implies at every block upstream of it">Back-calc</button>
     </div>
     <div class="card" id="meas-card">
       <div><h3>Invert a measured DMA–CPC scan</h3><p class="delta">Load a measured DMA–CPC scan to invert it with assumptions A and B, and compare it with what this setup should record. Load a reference size distribution from another instrument to check the inversions against it. Files stay in your browser.</p></div>
@@ -734,6 +756,30 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         <div class="legend" id="swLg"></div>
         <div class="legend" id="swLg2"></div>
         <div class="fitcharts"><div class="chart" id="swChart"></div><div class="chart" id="swSum"></div></div>
+      </div>
+    </div>
+    <div class="card" id="fwd-card" data-rpanel="fwd">
+      <div class="fit-left">
+        <div><h3>Forward analysis</h3><p class="delta">The aerosol entering and leaving every block and tube, carried from the source with the model you pick for each one (Truth's by default). Sizes are dry; concentrations are at each point. Click a row to plot it.</p></div>
+        <div class="runbar"><button type="button" class="small" id="fwdCsv">Download all (CSV)</button><span class="delta" id="fwdStatus" role="status"></span></div>
+        <div class="tblwrap"><table class="fittable nettable" id="fwdTable"></table></div>
+      </div>
+      <div class="fit-right">
+        <div class="runbar"><div class="fld"><label for="fwdShow">Show</label><select id="fwdShow"><option value="dist">Size distributions in and out</option><option value="pen">Penetration (out ÷ in)</option></select></div><span class="delta" id="fwdSel"></span></div>
+        <div class="legend" id="fwdLg"></div>
+        <div class="fitcharts"><div class="chart" id="fwdChart"></div></div>
+      </div>
+    </div>
+    <div class="card" id="back-card" data-rpanel="back">
+      <div class="fit-left">
+        <div><h3>Back-calculation</h3><p class="delta">Starts from what each instrument reports at its inlet and divides upstream by every block's transfer function (the models chosen under Forward). Inversions A and B come from the last run; measured data from Fit to data. Where a block passes less than 0.1% of a size, that size can't be recovered. The combined estimate weights each instrument by how much of the aerosol reaches it.</p></div>
+        <div class="runbar"><div class="fld"><label for="backSide">At each block's</label><select id="backSide"><option value="inlet">inlet</option><option value="outlet">outlet</option></select></div><button type="button" class="small" id="backCsv">Download all (CSV)</button><span class="delta" id="backStatus" role="status"></span></div>
+        <div class="tblwrap"><table class="fittable nettable" id="backTable"></table></div>
+      </div>
+      <div class="fit-right">
+        <div class="runbar"><span class="delta" id="backSel"></span></div>
+        <div class="legend" id="backLg"></div>
+        <div class="fitcharts"><div class="chart" id="backChart"></div></div>
       </div>
     </div>
     <div class="results">
@@ -2375,6 +2421,8 @@ window.STREAM_SITE = {
     d.innerHTML = "<summary>More: invert a raw DMA–CPC scan, or compare with a reference distribution</summary>";
     d.appendChild($("meas-card")); $("fit-card").querySelector(".fit-left").appendChild(d);
   })();
+  // the result tabs share the header row with the title, so the run summary shortens before the tabs wrap
+  (() => { const h = $("results").querySelector(":scope > .sec-head"); if (h && $("rtabs")) h.appendChild($("rtabs")); })();
   // results tabs (compact view) and the workspace height that fits the window
   function setRtab(k) {
     document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.rtab === k)));
@@ -2382,6 +2430,8 @@ window.STREAM_SITE = {
     $("results").classList.toggle("cmpmode", k === "cmp" && !!document.querySelector('#rtabs [data-rtab="cmp"]:not([hidden])'));
     $("results").classList.toggle("fitmode", k === "fit");
     $("results").classList.toggle("sweepmode", k === "sweep");
+    $("results").classList.toggle("netmode", k === "fwd" || k === "back");
+    if ((k === "fwd" || k === "back") && window.StreamDiagram && window.StreamDiagram.renderNet) setTimeout(() => { try { window.StreamDiagram.renderNet(k); } catch (e) { console.error(e); } }, 0);
     if (k === "sweep") setTimeout(() => { try { sweepInit(); } catch (e) { /* not ready yet */ } }, 0);
     if (k === "fit") setTimeout(() => { try { renderFitRows(); fitPreview(); } catch (e) { /* fit panel not ready yet */ } }, 0);
     try { localStorage.setItem("stream.rtab", k); } catch (e) { /* storage unavailable */ }
@@ -2389,7 +2439,7 @@ window.STREAM_SITE = {
   }
   document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => b.addEventListener("click", () => setRtab(b.dataset.rtab)));
   let savedTab = "sum"; try { savedTab = localStorage.getItem("stream.rtab") || "sum"; } catch (e) { savedTab = "sum"; }
-  setRtab(["sum", "cmp", "raw", "fit", "sweep"].includes(savedTab) ? savedTab : "sum");
+  setRtab(["sum", "cmp", "raw", "fit", "sweep", "fwd", "back"].includes(savedTab) ? savedTab : "sum");
   function syncTabs() {      // hide tabs whose panel is hidden (no SMPS: no raw counts; one distribution: nothing to compare)
     const k = document.querySelector("#rtabs [aria-selected=true]");
     document.querySelectorAll("#rtabs [data-rtab]").forEach((b) => { const c = document.querySelector(`[data-rpanel="${b.dataset.rtab}"]`); b.hidden = !c || c.hidden; });
@@ -2465,7 +2515,7 @@ window.STREAM_SITE = {
     { el: "#dg-menu-btn", title: "1 · Pick or build a setup", text: "Start from a template, open one you saved, or build from a photo of your setup. Add blocks with Add, and connect them by dragging from a block's dot (or Draw tubing)." },
     { el: "#dg-svg", title: "2 · Click any block or tube", text: "Its settings open on the right. Use “Look inside” there (or double-click the block) to see the aerosol at that point, its transfer function, and to attach measured data." },
     { el: "#run", title: "3 · Run", text: "Runs the whole train: losses, charging, classification, counting, then two inversions. A (simpler models, dashed) and B (the same models as truth, solid) show what each assumption costs." },
-    { el: "#rtabs", title: "4 · Results and analyses", text: "Summary, Compare instruments and Raw counts show this run. Under Analyze, fit properties to your own data or run a parametric study. Change the physics on the Models page." },
+    { el: "#rtabs", title: "4 · Results and analyses", text: "Summary, Compare instruments and Raw counts show this run. Under Analyze, fit properties to your own data, run a parametric study, follow the aerosol through every block (Forward), or carry each instrument's result back upstream (Back-calc). Change the physics on the Models page." },
   ];
   function tour(step) {
     document.querySelectorAll(".tour-pop, .tour-ring").forEach((x) => x.remove());
@@ -2492,7 +2542,7 @@ window.STREAM_SITE = {
   onRun.push(() => { while (onRunOnce.length) { try { onRunOnce.shift()(); } catch (e) { /* tour is optional */ } } });
   onRun.push(renderFitRows);
   window.StreamUI = { state, schedule, renderLedger, CURRENT, showDiagramNote, getDb: () => db, getUser: () => user,
-    readJob, drawChart, legend, interpLog, niceTicks, getLastRun: () => lastRun, parseScan, setMeasured, fitAttach, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
+    readJob, drawChart, legend, interpLog, niceTicks, getLastRun: () => lastRun, getFitData: () => fit.data, components: COMPONENTS, userOpts, setRtab, parseScan, setMeasured, fitAttach, engine: () => { if (!inline) { const f = new Function("self", engineSrc + "\nreturn self.STREAM;"); inline = f({}); } return inline; }, onRun };
   renderLedger();
   renderAllSources(); initNav();
   renderContribs();
