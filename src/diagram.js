@@ -554,6 +554,55 @@
   }
   function changed(reinspect) { st.dirty = true; st.ignoreFlow = false; $("dg-applymsg").textContent = "Diagram changed. Run simulation to update the results."; $("dg-applymsg").className = "formmsg"; if (st.source && !/edited/.test(st.source)) setSource(st.source + " · edited"); render(); if (reinspect) inspect(); scheduleProbe(); }
 
+  // ------------------------------------------------------------ external mixture: particle types on the source block
+  const MIX_PROPS = [["rho", "Density", "kg/m³"], ["n_re", "Refractive index n", ""], ["n_im", "Absorption k", ""], ["chi", "Shape factor χ", ""], ["kappa", "Hygroscopicity κ", ""]];
+  const MIX_MODES = [1, 2, 3].flatMap((i) => [[`m${i}N`, `Mode ${i} number`, "cm⁻³"], [`m${i}G`, `Mode ${i} GMD`, "nm"], [`m${i}S`, `Mode ${i} σg`, ""]]);
+  // the source's own values (or those in use) as the first type when a mixture is started
+  function sourceAsType(n) {
+    const t = { name: n.params.model ? (findModel("source", n.params.model) || {}).model || n.label : "Type 1" };
+    MIX_MODES.concat(MIX_PROPS).forEach(([k]) => { const v = n.params[k] != null && n.params[k] !== "" ? n.params[k] : SRC_FIELDS[k] && $(SRC_FIELDS[k]) ? $(SRC_FIELDS[k]).value : ""; t[k] = v === "" || v == null ? null : +v; });
+    return t;
+  }
+  function mixHtml(n) {
+    const mix = Array.isArray(n.params.mix) ? n.params.mix : [];
+    const presets = modelsFor("source").filter((m) => m.modes || m.m1N != null);
+    const num = (i, k, v) => `<input type="number" step="any" data-mx="${i}:${k}" value="${v == null ? "" : esc(v)}" aria-label="${k}">`;
+    const cards = mix.map((t, i) => `<div class="mixcard"><div class="mixhead"><input type="text" data-mx="${i}:name" value="${esc(t.name || "")}" aria-label="Type name">
+        <select data-mxpre="${i}" aria-label="Fill from a source preset"><option value="">Fill from a preset…</option>${presets.map((m) => `<option value="${esc(m.id)}">${esc(m.maker ? m.maker + " " + m.model : m.model)}</option>`).join("")}</select>
+        <button type="button" class="small" data-mxrm="${i}">Remove</button></div>
+      <table class="mixtbl"><tr><th></th><th>N <small>cm⁻³</small></th><th>GMD <small>nm</small></th><th>σg</th></tr>
+        ${[1, 2, 3].map((k) => `<tr><th>Mode ${k}</th><td>${num(i, `m${k}N`, t[`m${k}N`])}</td><td>${num(i, `m${k}G`, t[`m${k}G`])}</td><td>${num(i, `m${k}S`, t[`m${k}S`])}</td></tr>`).join("")}</table>
+      <div class="mixprops">${MIX_PROPS.map(([k, l, u]) => `<label>${l}${u ? ` <small>${u}</small>` : ""}${num(i, k, t[k])}</label>`).join("")}</div></div>`).join("");
+    return `<details class="dg-mix" ${mix.length ? "open" : ""}><summary>Particle types (external mixture)${mix.length ? ` · ${mix.length}` : ""}</summary>
+      <p class="delta">${mix.length ? "The aerosol is the sum of these types, each with its own sizes and properties; the size modes above are not used. The properties above are the single effective set that inversion A assumes, as instrument software does; inversion B knows the mixture. A blank property takes the effective value." : "When particles differ in composition or shape (an external mixture), give each type its own size distribution and properties. The first type starts as the aerosol above."}</p>
+      ${cards}<div class="runbar"><button type="button" class="small" id="dgi-mixadd">Add a particle type</button>${mix.length ? `<button type="button" class="small" id="dgi-mixclear">Back to one type</button>` : ""}</div></details>`;
+  }
+  function wireMix(n) {
+    const box = $("dg-inspector");
+    box.querySelectorAll("[data-mx]").forEach((inp) => inp.addEventListener("input", () => {
+      const [i, k] = inp.dataset.mx.split(":"), t = n.params.mix[+i]; if (!t) return;
+      t[k] = k === "name" ? inp.value : inp.value === "" ? null : +inp.value; changed(false);
+    }));
+    box.querySelectorAll("[data-mxpre]").forEach((sel) => sel.addEventListener("change", () => {
+      const m = findModel("source", sel.value), t = n.params.mix[+sel.dataset.mxpre]; if (!m || !t) return;
+      const v = modelValues("source", m); MIX_MODES.concat(MIX_PROPS).forEach(([k]) => { t[k] = v[k] != null && v[k] !== "" ? +v[k] : null; });
+      if (!t.name || /^Type \d+$/.test(t.name)) t.name = m.model; changed(true);
+    }));
+    box.querySelectorAll("[data-mxrm]").forEach((b) => b.addEventListener("click", () => { n.params.mix.splice(+b.dataset.mxrm, 1); if (!n.params.mix.length) delete n.params.mix; changed(true); }));
+    if ($("dgi-mixadd")) $("dgi-mixadd").addEventListener("click", () => {
+      if (!Array.isArray(n.params.mix) || !n.params.mix.length) n.params.mix = [sourceAsType(n)];
+      n.params.mix.push({ name: `Type ${n.params.mix.length + 1}`, m1N: null, m1G: null, m1S: null }); changed(true);
+    });
+    if ($("dgi-mixclear")) $("dgi-mixclear").addEventListener("click", () => { delete n.params.mix; changed(true); });
+  }
+  // the source's types as the engine wants them (modes in m); null for a single type
+  function mixOf(srcN) {
+    const raw = srcN && Array.isArray(srcN.params.mix) ? srcN.params.mix : [];
+    const out = raw.map((t) => { const o = { name: t.name || "type", modes: [1, 2, 3].filter((i) => +t[`m${i}N`] > 0 && +t[`m${i}G`] > 0 && +t[`m${i}S`] > 1).map((i) => [+t[`m${i}N`], +t[`m${i}G`] * 1e-9, +t[`m${i}S`]]) };
+      MIX_PROPS.forEach(([k]) => { if (t[k] != null && t[k] !== "" && isFinite(+t[k])) o[k] = +t[k]; }); return o; }).filter((t) => t.modes.length);
+    return out.length ? out : null;
+  }
+
   // ------------------------------------------------------------ inspector
   // source-block fields and the simulation fields they fill on Apply (a blank field shows the value in use)
   const SRC_FIELDS = { m1N: "m1N", m1G: "m1G", m1S: "m1S", m2N: "m2N", m2G: "m2G", m2S: "m2S", m3N: "m3N", m3G: "m3G", m3S: "m3S", rho: "rho", n_re: "nre", n_im: "nim", chi: "chi", kappa: "kappa" };
@@ -658,10 +707,12 @@
         ${n.type === "source" ? "" : `<div class="fld"><label for="dgi-type">Type</label><select id="dgi-type">${catOf(n.type).types.map((k) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${TYPES[k].label}</option>`).join("")}</select></div>`}
         ${T.params.map((p) => fieldHtml(p, n.params[p.key], "dgi-p-" + p.key)).join("")}
         ${MODEL_TYPES.includes(n.type) ? `<div id="dgi-modelinfo">${modelInfo(n)}</div>` : ""}
+        ${n.type === "source" ? mixHtml(n) : ""}
         ${flowFields(n)}
         ${others.length ? `<div class="fld"><label for="dgi-to">Connect to</label><span style="display:flex;gap:4px"><select id="dgi-to">${others.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button type="button" class="small" id="dgi-link">Add</button></span></div>` : ""}
         <div class="runbar"><button type="button" class="small" id="dgi-del">Delete block</button></div>`;
       $("dgi-label").addEventListener("input", (e) => { n.label = e.target.value || T.label; changed(false); });
+      if (n.type === "source") wireMix(n);
       // changing the kind turns the block into that kind's first type; position, tubes and measured data stay
       $("dgi-kind").addEventListener("change", (e) => {
         const cat = CATS.find((c) => c.key === e.target.value); if (!cat || !cat.types.length || cat === catOf(n.type)) return;
@@ -756,6 +807,7 @@
     $("dryOn").checked = !!v.dryer; if (v.dryer) { setv("dryRH", v.dryer.rh_out_pct); setv("dryL", v.dryer.length_m); setv("dryD", v.dryer.id_mm); }
     $("apsOn").checked = !!v.aps; if (v.aps) { setv("apsQ", v.aps.flow_lpm); setv("apsT", v.aps.sample_s); setv("apsLo", v.aps.d50_lo_um); setv("apsCut", v.aps.cut_um); setv("apsRes", v.aps.res); }
     UI.state.diagram = v.branches; UI.showDiagramNote();
+    UI.state.mix = mixOf(pl.sourceId ? st.graph.nodes.find((x) => x.id === pl.sourceId) : st.graph.nodes.find((x) => x.type === "source"));
     if (aerosol) aerosol.slice(0, 3).forEach((m, i) => { setv(`m${i + 1}N`, m[0]); setv(`m${i + 1}G`, m[1] * 1e9); setv(`m${i + 1}S`, m[2]); });
     // the source block's output and particle properties, where set, replace the Setup values
     const srcN = pl.sourceId ? st.graph.nodes.find((x) => x.id === pl.sourceId) : st.graph.nodes.find((x) => x.type === "source");
@@ -1046,7 +1098,7 @@ Rules:
     let r, uf = null;
     try {
       uf = uploadFactor(path, skipLast, edgeQ, params, truth, V, job);
-      r = UI.engine().probe({ params, modes: job.modes, truth, custom: job.custom,
+      r = UI.engine().probe({ params, modes: job.modes, mix: job.mix, truth, custom: job.custom,
         probe: { segments: seg.segs, rh: seg.rh, dil: seg.dil, impactor: !!imp, neutralized: neu, dmaV: V, cpc: cpcAfter, dmaLoss: true, factor: uf ? Array.from(uf.f) : null } });
     } catch (err) { return hide("The probe couldn't be computed for this point."); }
     body.hidden = false; empty.hidden = true;
@@ -1055,6 +1107,7 @@ Rules:
     lastCtx = { sel, path, edgeQ, job, params, truth, V }; lastProbeR = r;
     try { renderMeas(); } catch (err) { $("dg-mout").innerHTML = `<p class="formmsg err">Couldn't compare the measured data here.</p>`; }
   }
+  const MIX_COLORS = ["#8a5cc2", "#2f9e8f", "#c28a2f", "#c2416b", "#5c7ac2"];
   function drawProbe(r, ctx) {
     const LN10 = Math.LN10;
     const xs = r.x.map((v) => v * 1e9), ds = r.d.map((v) => v * 1e9);
@@ -1066,13 +1119,14 @@ Rules:
       { name: "At the source (dry)", x: ds, y: src, color: "var(--s-truth)", width: 1.25, dash: true, at: (v) => UI.interpLog(ds, src, v) },
       { name: ctx.dmaNode ? "Leaving the DMA, all charges" : "At this point", x: xs, y: here, color: "var(--s-b)", area: true, areaOpacity: 0.15, at: (v) => UI.interpLog(xs, here, v) },
     ];
+    (r.mix || []).forEach((m, i) => { const y = m.here.map((v) => v * LN10); series.push({ name: `${m.name} here`, x: xs, y, color: MIX_COLORS[i % MIX_COLORS.length], width: 1, dash: true, at: (v) => UI.interpLog(xs, y, v) }); });
     if (single) series.push({ name: "Singly charged only", x: xs, y: single, color: "var(--s-a)", dash: true, at: (v) => UI.interpLog(xs, single, v) });
     const ex = ctx.item && measDist(ctx.item);
     if (ex) series.push({ name: `Measured: ${ex.name}`, x: ex.x, y: ex.y, color: "var(--s-mc)", width: 1.25, markers: ex.x.length <= 80, at: (v) => (v < ex.x[0] || v > ex.x[ex.x.length - 1]) ? NaN : UI.interpLog(ex.x, ex.y, v) });
     UI.legend($("dg-plg"), series.map((s) => ({ name: s.name, color: s.color, cls: s.dash ? "dash" : "" })));
     UI.drawChart($("dg-pc"), {
       label: "Size distribution at the probed point",
-      x: { domain: [3, 20000], log: true, ticks: [3, 10, 100, 1000, 10000], title: `Diameter at this point's humidity (nm)`, fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
+      x: { domain: [3, 20000], log: true, ticks: [3, 10, 100, 1000, 10000], title: r.dry ? "Particle diameter, dry (nm); a mixture of types" : `Diameter at this point's humidity (nm)`, fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + " nm" },
       y: { domain: [ymin, ymax], log: true, ticks: decades, title: "dN/dlogDp (cm⁻³)", fmtv: (v) => v >= 10 ? Math.round(v).toLocaleString() : v.toPrecision(2) },
       series,
     });
@@ -1792,10 +1846,10 @@ Rules:
     return cfg;
   }
   // transfer function of one block or tube on the dry grid, and a short note on how it was found
-  function fwdT(item, isEdge, path, edgeQ, job, all) {
+  function fwdT(item, isEdge, path, edgeQ, job, all, props) {
     const xs = gridNm(), ones = xs.map(() => 1);
     const cfg = fwdCfg(item, isEdge, path, all);
-    const params = Object.assign({}, job.params, { rh_src: (+path.nodes[0].params.rh_pct || 0) / 100, segments: null });
+    const params = Object.assign({}, job.params, props || {}, { rh_src: (+path.nodes[0].params.rh_pct || 0) / 100, segments: null });
     let V = null;
     if (!isEdge && item.type === "dma") {
       const dp = item.params; V = dmaVolts(item);
@@ -1818,7 +1872,7 @@ Rules:
     return { y, note };
   }
   // all transfer functions of the setup for one choice of models. all = a model set used for every block (inversion A or B)
-  function fwdTransfers(all) {
+  function fwdTransfers(all, props) {
     const g = st.graph; if (!g) return null;
     let job; try { job = UI.readJob(); } catch (err) { return { err: err.message }; }
     const pl = plan(g);
@@ -1837,10 +1891,28 @@ Rules:
     order.forEach((n) => {
       const path = n.type === "source" ? { nodes: [n], edges: [] } : findPath(g, (x) => x.id === n.id);
       if (!path) return; paths.set(n.id, path);
-      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all));
-      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all)); });
+      if (n.type !== "source") nodeT.set(n.id, fwdT(n, false, path, edgeQ, job, all, props));
+      (outs.get(n.id) || []).forEach((e) => { if (!reach.has(e.to)) return; const pe = { nodes: path.nodes.concat([byId.get(e.to)]), edges: path.edges.concat([e]) }; tubeT.set(e.id, fwdT(e, true, pe, edgeQ, job, all, props)); });
     });
     return { g, job, order, ins, outs, nodeT, tubeT, paths, edgeQ, byId, cyclic: order.length < reach.size };
+  }
+  // A mixture: each type through the setup with its own properties, then summed. The returned transfers are the
+  // mixture's effective ones (total out ÷ total in), so back-calculation divides by what the whole aerosol sees.
+  const typeProps = (t) => { const o = {}; ["rho", "n_re", "n_im", "chi", "kappa"].forEach((k) => { if (t[k] != null) o[k] = t[k]; }); return o; };
+  function mixForward(all, mix) {
+    const xs = gridNm(), dm = xs.map((v) => v * 1e-9);
+    const parts = mix.map((t) => { const tr = fwdTransfers(all, typeProps(t)); return { t, tr, fwd: fwdPropagate(tr, UI.engine().lognormal(dm, t.modes)) }; });
+    const tr0 = parts[0].tr; if (!tr0 || tr0.err) return { tr: tr0 };
+    const sum = (get) => { const arrs = parts.map(get).filter(Boolean); return arrs.length ? arrs[0].map((_, i) => arrs.reduce((a, x) => a + x[i], 0)) : null; };
+    const nodes = new Map(), tubes = new Map(), nodeT = new Map(), tubeT = new Map();
+    const ratio = (o, i) => (o && i ? o.map((v, k) => (i[k] > 0 ? v / i[k] : 1)) : null);
+    tr0.order.forEach((n) => {
+      const inl = sum((p) => p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).inlet), out = sum((p) => p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).outlet);
+      nodes.set(n.id, { inlet: inl, outlet: out, notes: (parts[0].fwd.nodes.get(n.id) || {}).notes || [], types: parts.map((p) => ({ name: p.t.name, inlet: p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).inlet, outlet: p.fwd.nodes.get(n.id) && p.fwd.nodes.get(n.id).outlet })) });
+      if (tr0.nodeT.has(n.id)) nodeT.set(n.id, { y: ratio(out, inl) || tr0.nodeT.get(n.id).y, note: [tr0.nodeT.get(n.id).note, "mixture: total out ÷ total in"].filter(Boolean).join("; ") });
+      (tr0.outs.get(n.id) || []).forEach((e) => { const o = sum((p) => p.fwd.tubes.get(e.id)); if (o) { tubes.set(e.id, o); if (tr0.tubeT.has(e.id)) tubeT.set(e.id, { y: ratio(o, out) || tr0.tubeT.get(e.id).y, note: tr0.tubeT.get(e.id).note }); } });
+    });
+    return { tr: Object.assign({}, tr0, { nodeT, tubeT }), fwd: { nodes, tubes }, src: sum((p) => p.fwd.nodes.get(tr0.order[0].id).outlet) };
   }
   // carry a source distribution through the setup: inlet and outlet of every block, outlet of every tube
   function fwdPropagate(tr, src) {
@@ -1920,7 +1992,8 @@ Rules:
       if (r.aps && starts.aps) invs.push(["APS", starts.aps, r.aps.A.d, r.aps.A.y, r.aps.B.d, r.aps.B.y]);
       (r.ops || []).forEach((o, i) => { const n = opsNode(o.name, i); if (n) invs.push([o.name, n, o.A.d, o.A.y, o.B.d, o.B.y]); });
       [["A", lr.job.cfgA], ["B", lr.job.cfgB]].forEach(([c, cfg], ci) => {
-        const trc = fwdTransfers(cfg); if (!trc || trc.err) return;
+        // A assumes one effective particle type; B knows the mixture, so its transfers are the mixture's
+        const trc = c === "B" && lr.job.mix ? mixForward(cfg, lr.job.mix).tr : fwdTransfers(cfg); if (!trc || trc.err) return;
         invs.forEach((iv) => {
           const src = interpGrid(Array.from(iv[2 + ci * 2], (v) => v * 1e9), Array.from(iv[3 + ci * 2])); if (!src) return;
           const prop = fwdPropagate(trc, src), at = prop.nodes.get(iv[1].id);
@@ -1944,12 +2017,14 @@ Rules:
   function network(force) {
     if (!st.graph) return null;
     const lr = UI.getLastRun && UI.getLastRun();
-    const sig = JSON.stringify([st.graph, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
+    const sig = JSON.stringify([st.graph, UI.state.mix, UI.state.cfg, $("dg-pv") && $("dg-pv").value, lr ? lr.r && lr.r.info : null, Object.keys((UI.getFitData && UI.getFitData()) || {}), (() => { try { return UI.readJob().params; } catch (e) { return null; } })(), (() => { try { return UI.readJob().modes; } catch (e) { return null; } })()]);
     if (!force && fwdCache && fwdCache.sig === sig) return fwdCache;
-    const tr = fwdTransfers(null);
+    let job0 = null; try { job0 = UI.readJob(); } catch (e) { job0 = null; }
+    let tr, src, fwd;
+    const xs = gridNm();
+    if (job0 && job0.mix) { const m = mixForward(null, job0.mix); tr = m.tr; if (tr && !tr.err) { fwd = m.fwd; src = m.src; } }
+    else { tr = fwdTransfers(null); if (tr && !tr.err) { src = UI.engine().lognormal(xs.map((v) => v * 1e-9), tr.job.modes); fwd = fwdPropagate(tr, src); } }
     if (!tr || tr.err) { fwdCache = { sig, err: tr ? tr.err : "No setup yet." }; return fwdCache; }
-    const xs = gridNm(), src = UI.engine().lognormal(xs.map((v) => v * 1e-9), tr.job.modes);
-    const fwd = fwdPropagate(tr, src);
     let sources = [];
     try { sources = backSources(tr); } catch (err) { sources = []; }
     const back = sources.map((s) => Object.assign({}, s, { est: backWalk(tr, s.start.id, s.v) })).filter((s) => s.est);
@@ -2042,6 +2117,7 @@ Rules:
     else {
       if (row.r.inlet) ser.push({ name: "In", y: row.r.inlet.map((v) => v * LNT), color: "var(--s-truth)", dash: true });
       if (row.r.outlet) ser.push({ name: !row.isEdge && DETECTORS.includes(row.item.type) ? "Counted" : row.item.type === "source" ? "Source" : "Out", y: row.r.outlet.map((v) => v * LNT), color: "var(--s-b)", area: true, width: 2 });
+      (row.r.types || []).forEach((t, i) => { if (t.outlet) ser.push({ name: `${t.name}, out`, y: t.outlet.map((v) => v * LNT), color: MIX_COLORS[i % MIX_COLORS.length], dash: true, width: 1.1 }); });
     }
     netChart($("fwdChart"), $("fwdLg"), ser, pen);
   }
