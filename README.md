@@ -54,9 +54,9 @@ claude.ai it keeps using claude.ai's own storage. Backend details:
 | Water uptake | κ-Köhler growth (Petters & Kreidenweis, 2007) through dryers and humid lines |
 | Bipolar charging | Wiedensohler (1988) with Gunn for three or more charges; multiple charging |
 | DMA | Triangular (Knutson & Whitby, 1975) or diffusing (Stolzenburg, 1988) transfer function; scanning approximation; diffusion losses |
-| CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 48 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
+| CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 49 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
 | APS | Time-of-flight sizing with density and shape conversion (Stokes regime); counting efficiency |
-| Optical spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index; optional merging of channels. UHSAS and Grimm checked against Lewis et al. (2026) and Ernie Lewis's Mie routines |
+| Optical spectrometers (UHSAS, POPS, LAS 3340A, OPS 3330, PCASP, Grimm 11-D and 1.109, Fidas 200, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index; optional merging of channels. UHSAS and Grimm checked against Lewis et al. (2026) and Ernie Lewis's Mie routines |
 
 Planned: full scanning DMA transfer functions (Dubey & Dhaniyala, 2008, 2011), integrated DMA–CPC response (Mai et al., 2018), non-Stokes APS correction, optical particle counters, low-cost sensors, and composition instruments including aerosol mass spectrometer lens transmission and collection efficiency.
 
@@ -73,7 +73,7 @@ Values that are estimates rather than manufacturer specifications are listed und
 
 Optical particle spectrometers are listed under `ops`: wavelength (or white light), collection angles, calibration-particle refractive index, size range, channels and pulse-height spread. The UHSAS and POPS values come from the manufacturer manual and published papers. The CMASS optics are not published, so its entry is mostly estimates and says so.
 
-Whole instruments, such as the MSP WPS 1000XP, are defined the same way under `systems` and appear as templates.
+Whole instruments, such as the MSP WPS 1000XP and the TSI SMPS 3938L52 with OPS 3330, are defined the same way under `systems` and appear as templates.
 
 ### Adding an instrument
 
@@ -114,6 +114,7 @@ To work on the code:
 
 ## Recent updates
 
+- **Dec 2026** — Catalog update: five more optical spectrometers (LAS 3340A, OPS 3330, PCASP-100X, Grimm 1.109, Fidas 200), GRIMM 5411 Sky-CPC (49 CPC models), an SMPS + OPS template, and published values in place of estimates for four CPCs (TSI 3756, 3757-50, 3787; MAGIC 210-LP)
 - **Dec 2026** — Fit aerosol properties to several instruments at once; shared datasets and community-corrected responses; compact single-screen view
 - **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) with Mie scattering and a refractive-index setting for the aerosol
 - **Dec 2026** — Instrument catalog with 48 CPC models and the MSP WPS template; save your own models; invert measured scans and compare with reference distributions
