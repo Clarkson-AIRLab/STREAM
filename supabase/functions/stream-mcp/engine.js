@@ -396,32 +396,24 @@
       }
       return H;
     };
-    S.invert = (counts, cfg, m = 64) => {
+    // Fover: a forward operator to use instead of this setup's own (an external mixture's, for inversion B)
+    S.invert = (counts, cfg, m = 64, Fover) => {
       const dj = S.inversionGrid(m, cfg);
-      const A = matmul(S.operator(cfg).F, S.hat(dj));
-      const n = A.length;
-      // Weighted, smoothed NNLS. Weights start from the counts and are then recomputed from the
-      // fitted counts (Pearson weighting), which avoids the low bias of weighting by noisy counts.
-      // Bins without data (NaN, e.g. a measured scan that does not cover them) get zero weight.
-      const has = Array.from(counts, (c) => Number.isFinite(c));
-      let wsrc = Array.from(counts, (c) => (Number.isFinite(c) ? c : 0)), x = null, lam = null;
-      for (let pass = 0; pass < 3; pass++) {
-        const w = wsrc.map((c, i) => (has[i] ? 1 / Math.sqrt(Math.max(c, 1)) : 0));
-        const Aw = A.map((row, i) => row.map((v) => v * w[i]));
-        const yw = Array.from(counts, (c, i) => (has[i] ? c * w[i] : 0));
-        if (lam == null) lam = 3e-2 * specNorm(Aw);
-        const AtA = Array.from({ length: m }, () => new Float64Array(m)), Atb = new Float64Array(m);
-        for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
-          const va = Aw[i][a]; if (va === 0) continue;
-          Atb[a] += va * yw[i];
-          for (let b = 0; b < m; b++) AtA[a][b] += va * Aw[i][b];
-        }
-        for (let r = 0; r < m - 2; r++) { const idx = [r, r + 1, r + 2], c = [1, -2, 1];
-          for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) AtA[idx[a]][idx[b]] += lam * lam * c[a] * c[b]; }
-        x = nnlsNormal(AtA, Atb);
-        wsrc = matvec(A, x);
-      }
-      return { dj: Array.from(dj), x: Array.from(x), fit: wsrc };
+      const A = matmul(Fover || S.operator(cfg).F, S.hat(dj));
+      const r = smoothNNLS(A, counts, m);
+      return { dj: Array.from(dj), x: r.x, fit: r.fit };
+    };
+    // Invert counts from any linear instrument (rows: channels × fine grid) onto m sizes spanning where it responds.
+    // Used for APS and optical counters when the inversion knows the aerosol is an external mixture.
+    S.invertRows = (counts, rows, m = 40) => {
+      const col = new Float64Array(nd); rows.forEach((r) => { for (let i = 0; i < nd; i++) col[i] += r[i]; });
+      const mx = Math.max(...col); let i0 = 0, i1 = nd - 1;
+      while (i0 < nd - 1 && col[i0] < 1e-3 * mx) i0++; while (i1 > 0 && col[i1] < 1e-3 * mx) i1--;
+      if (i1 <= i0 + 2) return { d: [], y: [] };
+      const dj = logspace(Math.log10(d[i0]), Math.log10(d[i1]), m);
+      const A = matmul(rows, S.hat(dj)), r = smoothNNLS(A, counts, m);
+      const D = Array.from(dj), e = D.map((v, i) => (i === 0 ? v / Math.sqrt(D[1] / v) : Math.sqrt(D[i - 1] * v))); e.push(D[m - 1] * Math.sqrt(D[m - 1] / D[m - 2]));
+      return { d: D, y: r.x, lo: e.slice(0, -1), hi: e.slice(1), edges: e, fit: r.fit, mixture: true };
     };
 
     // ---- measured scan data → counts per STREAM time bin ----
@@ -636,8 +628,8 @@
       const jac = (i) => { const a = Math.max(0, i - 1), b = Math.min(nd - 1, i + 1); const r = Math.log(x[b] / x[a]) / Math.log(d[b] / d[a]); return r > 0 ? r : 1; };
       const integ = (arr, lo, hi) => { let t = 0; for (let i = 0; i < nd; i++) if (x[i] >= lo && x[i] <= hi) t += arr[i] * dlnd[i]; return t; };
       const out = {
-        x: Array.from(x), d: Array.from(d), pen: Array.from(pen),
-        here: Array.from(here, (v, i) => v / jac(i)), single: Zs ? Array.from(single, (v, i) => v / jac(i)) : null,
+        x: Array.from(pr.dry ? d : x), d: Array.from(d), pen: Array.from(pen),
+        here: Array.from(here, (v, i) => (pr.dry ? v : v / jac(i))), single: Zs ? Array.from(single, (v, i) => (pr.dry ? v : v / jac(i))) : null,
         src: Array.from(n),
         Nsrc: integ(n, 0, 1), Nhere: integ(here, 0, 1), cut, cutGeo: cut ? S.geometricCut(cfg) : null,
         gf100: growthFactor(100e-9, cfg.growth === "kappa" ? p.kappa : 0, pr.rh, g.T),
@@ -775,6 +767,32 @@
     for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k < n; k++) s -= L[k][i] * x[k]; x[i] = s / L[i][i]; }
     return x;
   }
+  // Weighted, smoothed NNLS: min |W(Ax − counts)|² + λ²|D²x|², x ≥ 0
+  function smoothNNLS(A, counts, m) {
+    const n = A.length;
+    // Weighted, smoothed NNLS. Weights start from the counts and are then recomputed from the
+    // fitted counts (Pearson weighting), which avoids the low bias of weighting by noisy counts.
+    // Bins without data (NaN, e.g. a measured scan that does not cover them) get zero weight.
+    const has = Array.from(counts, (c) => Number.isFinite(c));
+    let wsrc = Array.from(counts, (c) => (Number.isFinite(c) ? c : 0)), x = null, lam = null;
+    for (let pass = 0; pass < 3; pass++) {
+      const w = wsrc.map((c, i) => (has[i] ? 1 / Math.sqrt(Math.max(c, 1)) : 0));
+      const Aw = A.map((row, i) => row.map((v) => v * w[i]));
+      const yw = Array.from(counts, (c, i) => (has[i] ? c * w[i] : 0));
+      if (lam == null) lam = 3e-2 * specNorm(Aw);
+      const AtA = Array.from({ length: m }, () => new Float64Array(m)), Atb = new Float64Array(m);
+      for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
+        const va = Aw[i][a]; if (va === 0) continue;
+        Atb[a] += va * yw[i];
+        for (let b = 0; b < m; b++) AtA[a][b] += va * Aw[i][b];
+      }
+      for (let r = 0; r < m - 2; r++) { const idx = [r, r + 1, r + 2], c = [1, -2, 1];
+        for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) AtA[idx[a]][idx[b]] += lam * lam * c[a] * c[b]; }
+      x = nnlsNormal(AtA, Atb);
+      wsrc = matvec(A, x);
+    }
+    return { x: Array.from(x), fit: wsrc };
+  }
   // Lawson–Hanson active-set NNLS on the normal equations: min ½x'Qx − c'x, x ≥ 0
   function nnlsNormal(Q, c) {
     const n = c.length; let cmax = 0; for (const v of c) cmax = Math.max(cmax, Math.abs(v));
@@ -815,64 +833,96 @@
   // Full experiment: simulate counts with the truth configuration, invert with two chosen configurations.
   // job.part (optional): "smps", "aps" or "ops:<k>" runs one instrument only, so a server with a per-request
   // CPU limit can spread one simulation over several requests. Without it everything runs, as in the page.
+  // External mixture: job.mix = [{ name, modes, rho, n_re, n_im, chi, kappa }]. Each particle type gets its own
+  // setup on the same size grid; instruments see the sum of what each type alone would give. job.params keeps
+  // the single "effective" properties that inversion A (like instrument software) assumes.
+  const MIX_KEYS = ["rho", "n_re", "n_im", "chi", "kappa"];
+  function mixTypes(job) {
+    if (!job.mix || !job.mix.length) return null;
+    return job.mix.map((t) => {
+      const pp = Object.assign({}, job.params);
+      MIX_KEYS.forEach((k) => { if (t[k] != null && t[k] !== "" && isFinite(+t[k])) pp[k] = +t[k]; });
+      const S = Setup(pp, job.custom);
+      return { name: t.name || "type", S, n: lognormal(S.d, t.modes || []) };
+    });
+  }
+  const sumN = (types) => types[0].n.map((_, i) => types.reduce((a, t) => a + t.n[i], 0));
+  // one operator for the whole mixture: each type's columns weighted by its share of the particles at that size
+  function mixMat(types, mats) {
+    const tot = sumN(types), nd = tot.length, k = types.length;
+    const fr = types.map((t) => t.n.map((v, i) => (tot[i] > 0 ? v / tot[i] : 1 / k)));
+    const M = mats[0].map((r) => new Float64Array(r.length));
+    mats.forEach((R, c) => R.forEach((r, i) => { const Mi = M[i], f = fr[c]; for (let j = 0; j < nd; j++) Mi[j] += r[j] * f[j]; }));
+    return M;
+  }
+  const sameCfg = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // Full experiment: simulate counts with the truth configuration, invert with two chosen configurations.
+  // job.part (optional): "smps", "aps" or "ops:<k>" runs one instrument only, so a server with a per-request
+  // CPU limit can spread one simulation over several requests. Without it everything runs, as in the page.
   function run(job) {
     const S = Setup(job.params, job.custom);
-    const nTrue = lognormal(S.d, job.modes);
+    const types = mixTypes(job), same = sameCfg(job.truth, job.cfgB);
+    const nTrue = types ? sumN(types) : lognormal(S.d, job.modes);
     const dil = Math.max(1, job.params.dil || 1);
-    const part = job.part || null, want = (k) => !part || part === k;
+    const part = job.part || null;
+    const mixOut = types ? types.map((t) => ({ name: t.name, n: t.n })) : null;
+    // APS and optical counters: truth counts from the mixture; B inverts knowing it, A with the effective properties
+    const apsRun = (rnd) => {
+      const a = job.aps, adil = Math.max(1, a.dil || 1);
+      const rows = types ? mixMat(types, types.map((t) => t.S.apsForward(job.truth, a))) : S.apsForward(job.truth, a);
+      const amean = matvec(rows, nTrue).map((v) => v / adil);
+      const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice();
+      const sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
+      const B = types ? S.invertRows(acounts, same ? rows : mixMat(types, types.map((t) => t.S.apsForward(job.cfgB, a)))) : S.apsInvert(acounts, job.cfgB, a);
+      return { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(B) };
+    };
+    const opsRun = (o, rnd) => {
+      const odil = Math.max(1, o.dil || 1);
+      const rows = types ? mixMat(types, types.map((t) => t.S.opsForward(job.truth, o))) : S.opsForward(job.truth, o);
+      const omean = matvec(rows, nTrue).map((v) => v / odil);
+      const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice();
+      const sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
+      const B = types ? S.invertRows(ocounts, same ? rows : mixMat(types, types.map((t) => t.S.opsForward(job.cfgB, o)))) : S.opsInvert(ocounts, job.cfgB, o);
+      return { name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(B), range: [o.dmin, o.dmax] };
+    };
     if (part === "aps" || /^ops:/.test(part || "")) {
       const rnd = mulberry32((job.seed || 1) + 7919 * (part === "aps" ? 1 : 2 + (+part.split(":")[1] || 0)));
       let aps = null, ops = [];
-      if (part === "aps" && job.aps) {
-        const a = job.aps, adil = Math.max(1, a.dil || 1), rows = S.apsForward(job.truth, a), amean = matvec(rows, nTrue).map((v) => v / adil);
-        const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice(), sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
-        aps = { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(S.apsInvert(acounts, job.cfgB, a)) };
-      }
-      if (/^ops:\d+$/.test(part)) {
-        const k = +part.split(":")[1], o = (job.ops || [])[k];
-        if (o) { const odil = Math.max(1, o.dil || 1), rows = S.opsForward(job.truth, o), omean = matvec(rows, nTrue).map((v) => v / odil);
-          const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice(), sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
-          ops = [{ name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(S.opsInvert(ocounts, job.cfgB, o)), range: [o.dmin, o.dmax] }]; }
-      }
-      return { d: Array.from(S.d), nTrue, aps, ops, part };
+      if (part === "aps" && job.aps) aps = apsRun(rnd);
+      if (/^ops:\d+$/.test(part)) { const o = (job.ops || [])[+part.split(":")[1]]; if (o) ops = [opsRun(o, rnd)]; }
+      return { d: Array.from(S.d), nTrue, aps, ops, part, mix: mixOut };
     }
+    const smpsB = () => (types ? (same ? smpsTruthOp().F : mixMat(types, types.map((t) => t.S.operator(job.cfgB).F))) : undefined);
+    let truthOp = null;
+    const smpsTruthOp = () => {
+      if (truthOp) return truthOp;
+      if (!types) { const o = S.operator(job.truth, true); truthOp = { F: o.F, P0: o.parts[0] }; }
+      else { const os = types.map((t) => t.S.operator(job.truth, true)); truthOp = { F: mixMat(types, os.map((o) => o.F)), P0: mixMat(types, os.map((o) => o.parts[0])) }; }
+      return truthOp;
+    };
     if (part === "smps-inv") {   // invert given SMPS counts with one model set (job.which "A" or "B")
-      const inv = S.invert(job.counts, job.which === "A" ? job.cfgA : job.cfgB);
+      const inv = job.which === "A" ? S.invert(job.counts, job.cfgA) : S.invert(job.counts, job.cfgB, 64, smpsB());
       inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil);
       return { part, which: job.which, inv, info: { dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]] } };
     }
     if (part === "smps" || part === "smps-fwd") job = Object.assign({}, job, { aps: null, ops: [] });
-    const { F, parts } = S.operator(job.truth, true);
+    const { F, P0 } = smpsTruthOp();
     const mean = matvec(F, nTrue).map((v) => v / dil);
-    const single = matvec(parts[0], nTrue).map((v) => v / dil);
+    const single = matvec(P0, nTrue).map((v) => v / dil);
     const rnd = mulberry32(job.seed || 1);
     // Measured scan data, when given, replace the simulated counts; the simulation is kept for comparison.
     const counts = job.measured ? S.binMeasured(job.measured) : job.noise ? mean.map((m) => poisson(m, rnd)) : mean.slice();
-    if (part === "smps-fwd") return { part, d: Array.from(S.d), nTrue, tBins: Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin), counts, mean, single,
+    if (part === "smps-fwd") return { part, d: Array.from(S.d), nTrue, mix: mixOut, tBins: Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin), counts, mean, single,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, gfInst: growthFactor(100e-9, S.p.kappa, S.p.rh_inst, S.g.T),
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth) } };
     const scale = (inv) => { inv.x = inv.x.map((v) => v * dil); inv.fit = inv.fit.map((v) => v / dil); return inv; };
     const invA = scale(S.invert(counts, job.cfgA));
-    const invB = scale(S.invert(counts, job.cfgB));
+    const invB = scale(S.invert(counts, job.cfgB, 64, smpsB()));
     const tBins = Array.from({ length: S.nbins }, (_, i) => (i + 0.5) * S.p.t_bin);
-    let aps = null;
-    if (job.aps) {
-      const a = job.aps, adil = Math.max(1, a.dil || 1);
-      const rows = S.apsForward(job.truth, a);
-      const amean = matvec(rows, nTrue).map((v) => v / adil);
-      const acounts = job.noise ? amean.map((m) => poisson(m, rnd)) : amean.slice();
-      const sc = (o) => { o.y = o.y.map((v) => v * adil); return o; };
-      aps = { edges: S.apsEdges, counts: acounts, mean: amean, A: sc(S.apsInvert(acounts, job.cfgA, a)), B: sc(S.apsInvert(acounts, job.cfgB, a)) };
-    }
-    const ops = (job.ops || []).map((o) => {
-      const odil = Math.max(1, o.dil || 1), rows = S.opsForward(job.truth, o);
-      const omean = matvec(rows, nTrue).map((v) => v / odil);
-      const ocounts = job.noise ? omean.map((m) => poisson(m, rnd)) : omean.slice();
-      const sc = (v) => { v.y = v.y.map((y) => y * odil); return v; };
-      return { name: o.name, counts: ocounts, mean: omean, A: sc(S.opsInvert(ocounts, job.cfgA, o)), B: sc(S.opsInvert(ocounts, job.cfgB, o)), range: [o.dmin, o.dmax] };
-    });
+    const aps = job.aps ? apsRun(rnd) : null;
+    const ops = (job.ops || []).map((o) => opsRun(o, rnd));
     return {
-      d: Array.from(S.d), nTrue, tBins, counts, mean, single,
+      d: Array.from(S.d), nTrue, mix: mixOut, tBins, counts, mean, single,
       invA, invB, aps, ops, measured: job.measured ? { name: job.measured.name || "measured scan", bins: counts.filter(Number.isFinite).length } : null,
       info: { tres: S.tres, tShift: S.tShift, nbins: S.nbins, dRange: [S.inversionGrid(2, job.cfgB)[0], S.inversionGrid(2, job.cfgB)[1]],
         impCut: (job.truth.impactor === "none") ? null : S.impactorCut(job.truth), impCutGeo: (job.truth.impactor === "none") ? null : S.geometricCut(job.truth),
@@ -880,13 +930,23 @@
     };
   }
 
+
   function blockResponse(job) {
     const S = Setup(job.params, job.custom);
     return S.blockCurves(job.truth, job.block);
   }
   function probe(job) {
-    const S = Setup(job.params, job.custom);
-    return S.probe(job.truth, lognormal(S.d, job.modes), job.probe);
+    const types = mixTypes(job);
+    if (!types) { const S = Setup(job.params, job.custom); return S.probe(job.truth, lognormal(S.d, job.modes), job.probe); }
+    // a mixture: each type at this point, summed on the dry size grid (types grow differently with humidity)
+    const rs = types.map((t) => t.S.probe(job.truth, t.n, Object.assign({}, job.probe, { dry: true })));
+    const add = (k) => rs[0][k] ? rs[0][k].map((_, i) => rs.reduce((a, r) => a + (r[k] ? r[k][i] : 0), 0)) : null;
+    const out = Object.assign({}, rs[0], { here: add("here"), single: add("single"), src: add("src"), dry: true,
+      Nsrc: rs.reduce((a, r) => a + r.Nsrc, 0), Nhere: rs.reduce((a, r) => a + r.Nhere, 0), mix: rs.map((r, i) => ({ name: types[i].name, here: r.here })) });
+    const dil = Math.max(1, (job.probe && job.probe.dil) || 1);
+    out.pen = out.here.map((v, i) => (out.src[i] > 0 ? v * dil / out.src[i] : 0));
+    if (out.dma) out.dma = Object.assign({}, out.dma, { N: out.Nhere, Nsingle: rs.reduce((a, r) => a + (r.dma ? r.dma.Nsingle : 0), 0) });
+    return out;
   }
 
   // ---- retrieval: aerosol properties that best explain several instruments' reported distributions ----
