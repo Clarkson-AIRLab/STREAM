@@ -54,7 +54,7 @@ claude.ai it keeps using claude.ai's own storage. Backend details:
 | Water uptake | κ-Köhler growth (Petters & Kreidenweis, 2007) through dryers and humid lines |
 | Bipolar charging | Wiedensohler (1988) with Gunn for three or more charges; multiple charging |
 | DMA | Triangular (Knutson & Whitby, 1975) or diffusing (Stolzenburg, 1988) transfer function; scanning approximation; diffusion losses |
-| CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 49 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
+| CPC | Counting efficiency curve; plumbing delay and first-order mixing; catalog of 51 commercial models (TSI, GRIMM, Airmodus, Brechtel, Cambustion, Aerosol Dynamics, Palas, Kanomax and others) |
 | APS | Time-of-flight sizing with density and shape conversion (Stokes regime); counting efficiency |
 | Optical spectrometers (UHSAS, POPS, LAS 3340A, OPS 3330, PCASP, Grimm 11-D and 1.109, Fidas 200, CMASS) | Mie scattering into each instrument's collection angles (Bohren & Huffman); channel thresholds set by calibration particles; pulse-height spread; sizing with calibration-particle or aerosol refractive index; optional merging of channels. UHSAS and Grimm checked against Lewis et al. (2026) and Ernie Lewis's Mie routines |
 
@@ -114,6 +114,7 @@ To work on the code:
 
 ## Recent updates
 
+- **Dec 2026** — Catalog update: Palas UF-CPC 100 and 200 (51 CPC models), LAS 3340A collection angles from TSI's 2026 sheet, Brechtel aMCPC flow and concentration limit
 - **Dec 2026** — Catalog update: five more optical spectrometers (LAS 3340A, OPS 3330, PCASP-100X, Grimm 1.109, Fidas 200), GRIMM 5411 Sky-CPC (49 CPC models), an SMPS + OPS template, and published values in place of estimates for four CPCs (TSI 3756, 3757-50, 3787; MAGIC 210-LP)
 - **Dec 2026** — Fit aerosol properties to several instruments at once; shared datasets and community-corrected responses; compact single-screen view
 - **Dec 2026** — Optical particle spectrometers (UHSAS, POPS, Grimm 11-D, CMASS) with Mie scattering and a refractive-index setting for the aerosol
