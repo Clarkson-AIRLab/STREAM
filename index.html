@@ -1599,6 +1599,7 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
   const GRIMM = { t: "GRIMM 5410–5421 CPC line (Durag)", u: "https://yodify.com/Products/RKonlZ/GRIMM-Model-5410-5421-Condensation-Counter" };
   const KANG = { t: "Kangasluoma et al. (2017), AMT 10, 2271", u: "https://amt.copernicus.org/articles/10/2271/2017/amt-10-2271-2017.pdf" };
 
+  const OPSS26 = { t: "Bau et al. (2026), An intercomparison study of optical particle size spectrometers for aerosol number size distribution measurements, Aerosol Research 4, 255–264 (Table 1)", u: "https://ar.copernicus.org/articles/4/255/2026/" };
   const LUT26 = { t: "Look-up tables for complex refractive index correction of particle sizes measured by common research-grade optical particle counters (2026), Aerosol Research 4, 429–440", u: "https://ar.copernicus.org/articles/4/429/2026/" };
 
   const CPC = [
@@ -1716,8 +1717,9 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
     // ---------------- other
     { id: "hct-wcpc-cleanroom", maker: "HCT", model: "water CPC, 2.83 L/min", status: "current", fluid: "water", d50_nm: 10, flow_lpm: 2.83, resp: { kind: "T95", s: 0.8 },
       notes: "Cleanroom water CPC.", sources: [{ t: "HCT 2014 product catalog", u: "https://www.scribd.com/document/351339999/2014-Product-Catalog-Rev5" }] },
-    { id: "teledyne-651", maker: "Teledyne API", model: "651", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.6, inlet_lpm: [0.6, 3.0], resp: { kind: "T95", s: 3 }, assumed: ["d50_nm"],
-      notes: "T95 < 3 s at 3 L/min, < 5 s at 0.6 L/min. D50 not found.", sources: [{ t: "Teledyne API 651 (ATEC)", u: "https://www.atecorp.com/products/teledyne-api/651" }] },
+    { id: "teledyne-651", maker: "Teledyne API", model: "651", status: "current", fluid: "water", d50_nm: 7, flow_lpm: 0.6, inlet_lpm: [0.6, 3.0], resp: { kind: "T95", s: 3 },
+      notes: "Ultrafine particle monitor. Size range given as D50 7 nm to about 3 µm. Low-flow mode 0.6 L/min, high-flow mode 3.0 L/min. T95 < 3 s at 3 L/min, < 5 s at 0.6 L/min. Concentration range 0.001–10⁶ cm⁻³ (±10% at 10⁶); the sheet does not say where single counting ends, so no limit is set.",
+      sources: [{ t: "Teledyne API 651 (ATEC)", u: "https://www.atecorp.com/products/teledyne-api/651" }, { t: "Teledyne API Model 651 Ultrafine Particle Monitor data sheet (SAL000071A, 2011)", u: "https://www.atecorp.com/getmedia/20384ffc-2c8e-428b-b93e-2117c0c73094/teledyne-api-model-651_1.pdf" }] },
     { id: "avl-ufpm", maker: "AVL", model: "Ultrafine Particle Monitor", status: "current", fluid: "not stated", d50_nm: 10, flow_lpm: 1.0, resp: { kind: "T90", s: 1 }, max_conc: 1e5, assumed: ["d50_nm"],
       notes: "Ambient UFP monitor. D50 not found.", sources: [{ t: "AVL UFP monitor", u: "https://www.avl.com/en/testing-solutions/all-testing-products-and-software/emission-analysis-and-measurement/avl-ultrafine-particle-monitor" }] },
   ];
@@ -1775,11 +1777,20 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
       dmin_nm: 250, dmax_nm: 32000, channels: 30, sig: 0.10, flow_lpm: 1.2, sample_s: 6, assumed: ["sig", "status"],
       notes: "Portable aerosol spectrometer, common in archived data; Sky-OPC 1.129 is the aircraft version. Light comes from the reflected beam (30–150°) and the direct beam (81–98°). 31 channels from 0.25 µm; STREAM uses the 30 closed bins up to 32 µm, spaced evenly on a log scale. 655 nm is the maker's value; Heim et al. (2008) give 683 nm. Listed as discontinued because the 11-D has taken its place; not confirmed by the maker. STREAM's size grid stops at 20 µm.",
       sources: [LUT26, { t: "GRIMM 1.108/1.109 manual", u: "https://cires1.colorado.edu/jimenez-group/Manuals/Grimm_OPC_Manual.pdf" }] },
-    { id: "palas-fidas-200", maker: "Palas", model: "Fidas 200", status: "current", wl_nm: "white", angles: "78-102", cal_n: 1.59,
-      dmin_nm: 178, dmax_nm: 17800, channels: 64, sig: 0.15, flow_lpm: 4.8, sample_s: 10, assumed: ["angles", "cal_n", "sig"],
-      notes: "Fine-dust monitor with a polychromatic LED and 90° detection, 32 channels per decade. The collection aperture is not published; ± 12° is assumed. The white-light spectrum is STREAM's generic LED. PSL is assumed as the size standard. STREAM predicts the size distribution, not the instrument's PM mass algorithm.",
-      sources: [{ t: "Palas Fidas 200 datasheet", u: "https://www.palas.de/en/product/download/fidas200/datasheet/pdf" },
+    { id: "palas-fidas-200", maker: "Palas", model: "Fidas 200", status: "current", wl_nm: "white", angles: "85-95", cal_n: 1.59,
+      dmin_nm: 178, dmax_nm: 17800, channels: 64, sig: 0.15, flow_lpm: 4.8, sample_s: 10, assumed: ["cal_n", "sig"],
+      notes: "Fine-dust monitor with a polychromatic LED and 90° detection, 32 channels per decade. Detection angle 90° ± 5° from Bau et al. (2026), Table 1 (earlier STREAM versions assumed ± 12°). Up to 20 000 particles/cm³ at 10% coincidence. The white-light spectrum is STREAM's generic LED. PSL is assumed as the size standard. STREAM predicts the size distribution, not the instrument's PM mass algorithm.",
+      sources: [OPSS26, { t: "Palas Fidas 200 datasheet", u: "https://www.palas.de/en/product/download/fidas200/datasheet/pdf" },
         { t: "Palas Fidas operating manual", u: "https://uploads-ssl.webflow.com/628397868d2bbbf9b0a6363d/6396fe8b4d8563ca997c590e_Palas%20Fidas%20Operating%20Manual.pdf" }] },
+    { id: "palas-fidas-frog", maker: "Palas", model: "Fidas Frog", status: "current", wl_nm: "white", angles: "85-95", cal_n: 1.59,
+      dmin_nm: 180, dmax_nm: 18000, channels: 64, sig: 0.15, flow_lpm: 1.4, sample_s: 10, assumed: ["cal_n", "sig"],
+      notes: "Battery-powered portable version of the Fidas: polychromatic LED, 90° ± 5° detection, 64 channels over 0.18–18 µm at 1.4 L/min, up to 20 000 particles/cm³ at 10% coincidence (Bau et al. 2026, Table 1, which lists the Fidas Mobile with the same values). Other sensor ranges are offered (Palas quotes up to about 100 µm); STREAM's size grid stops at 20 µm. Calibration index and pulse spread are taken from the Fidas 200 entry. STREAM predicts the size distribution, not the PM mass algorithm.",
+      sources: [OPSS26, { t: "EPFL LAPI, Fidas Frog instrument page", u: "https://www.epfl.ch/labs/lapi/facilities-and-instruments/fidas-frog/" }] },
+    { id: "grimm-1108", maker: "GRIMM (Durag)", model: "1.108", status: "discontinued", wl_nm: 780, angles: "30-150, 81-98", cal_n: 1.58,
+      dmin_nm: 300, dmax_nm: 20000, channels: 14, sig: 0.10, flow_lpm: 1.2, sample_s: 6, assumed: ["angles", "cal_n", "sig", "status"],
+      notes: "Portable aerosol spectrometer, predecessor of the 1.109 and common in archived data. 780 nm diode laser, scattered light at a mean 90°: a 120° mirror on one side and an 18° collector opposite (Burkart et al. 2010); STREAM uses the 1.109's 30–150° and 81–98° for this geometry. 15 channels with lower edges 0.3, 0.4, 0.5, 0.65, 0.8, 1.0, 1.6, 2, 3, 4, 5, 7.5, 10, 15 and 20 µm (the last open-ended); STREAM uses the 14 closed bins, spaced evenly on a log scale. Flow 1.2 L/min; up to 2000 particles/cm³. PSL index at 780 nm is estimated as 1.58, between Miles et al.'s values at 683 and 1054 nm. Listed as discontinued; not confirmed by the maker.",
+      sources: [{ t: "GRIMM 1.108 dust monitor product information", u: "https://www.bodc.ac.uk/data/documents/nodb/pdf/grimm_1108_dustmonitor.pdf" },
+        { t: "Burkart et al. (2010), Characterizing the performance of two optical particle counters (Grimm OPC1.108 and OPC1.109) under urban aerosol conditions, J. Aerosol Sci. 41, 953–962", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC2954282/" }, OPSS26, LUT26] },
     { id: "noaa-cmass", maker: "NOAA CSL", model: "CMASS", status: "current", wl_nm: "white", angles: "78-102", cal_n: 1.59,
       dmin_nm: 400, dmax_nm: 40000, channels: 64, sig: 0.15, flow_lpm: 5, sample_s: 10, assumed: ["wl_nm", "angles", "channels", "sig", "flow_lpm"],
       notes: "Coarse-mode aerosol size spectrometer in NOAA's AMP suite: optical sizing with a large sensing volume and a white light source, 400 nm to 40 µm. The optics are not published; STREAM assumes a 90° ± 12° white-light design like Palas instruments. White light smooths the Mie resonances that complicate laser OPCs. STREAM's size grid stops at 20 µm.",
@@ -1843,6 +1854,21 @@ nav.site .sep { width: 1px; background: var(--rule); margin: 10px 6px; flex: non
         { from: "sp", to: "n", length_m: 0.3, id_mm: 4.6 }, { from: "n", to: "d" },
         { from: "d", to: "c", length_m: 0.2, id_mm: 4.6 },
         { from: "sp", to: "o", length_m: 0.3, id_mm: 6.35 },
+      ] },
+    { key: "smps-3938n56", name: "TSI SMPS 3938N56 (nano DMA + 3756)", maker: "TSI",
+      desc: "Nano SMPS: 3085A nano DMA with the 3756 ultrafine CPC, 2.5–150 nm.",
+      aerosol: [[8000, 15e-9, 1.5], [2000, 40e-9, 1.5], [0, 1.5e-6, 1.8]],
+      notes: "TSI lists the 3938N56 as the 3756 CPC with the 3085A nano DMA, 2.5–150 nm. The flows (15 L/min sheath, 1.5 L/min aerosol, the 3756's high inlet flow) are STREAM's choice within TSI's ranges (sheath 2–30, aerosol 0.2–5 L/min); lower flows reach larger sizes. The DMA loss length is the generic nano value.",
+      sources: [{ t: "TSI SMPS 3938 specification sheet", u: "https://tsi.com/getmedia/361e55da-1f39-40d3-afef-472f00d9758b/3938-SMPS_US_5001531_RevM_Web.pdf?ext=.pdf" }],
+      nodes: [
+        { k: "s", type: "source", label: "Aerosol source", x: 120, y: 200 },
+        { k: "n", type: "neutralizer", label: "Neutralizer", x: 350, y: 200 },
+        { k: "d", type: "dma", label: "DMA 3085A", x: 580, y: 200, params: { column: "nano", sheath_lpm: 15, aerosol_lpm: 1.5, loss_m: 3.6 } },
+        { k: "c", type: "cpc", label: "CPC 3756", x: 810, y: 200, model: "tsi-3756" },
+      ],
+      edges: [
+        { from: "s", to: "n", length_m: 0.5, id_mm: 4.6, bends: 1 }, { from: "n", to: "d" },
+        { from: "d", to: "c", length_m: 0.3, id_mm: 4.6 },
       ] },
     { key: "wps", name: "MSP WPS 1000XP", maker: "MSP (now TSI)",
       desc: "Wide-range particle spectrometer: 1.0 L/min inlet split into a DMA–CPC (0.3 L/min, 10–500 nm) and a laser particle spectrometer (0.7 L/min, 0.35–10 µm).",
